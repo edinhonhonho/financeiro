@@ -57,7 +57,8 @@ import {
   Delete,
   Upload,
   FileDown,
-  Undo2
+  Undo2,
+  Filter
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'motion/react';
 import {
@@ -690,6 +691,24 @@ const matchesQuery = (query: string, ...fields: Array<string | number | undefine
   });
 };
 
+/** Tamanho do valor para caber no card sem cortar os centavos ("R$ 12.345,67" → fonte menor). */
+const moneyFit = (int: string, dec: string) => {
+  const n = `R$ ${int},${dec}`.length;
+  return n <= 10 ? 'text-2xl' : n <= 12 ? 'text-xl' : n <= 13 ? 'text-lg' : 'text-base';
+};
+
+/** Divisão entre dias nas listas (ex.: "Seg, 30 de nov" e uma linha). */
+function DayDivider({ date, first }: { date: string; first?: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-3 px-2", !first && "pt-3")}>
+      <span className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] inline-block first-letter:uppercase whitespace-nowrap">
+        {format(parseISO(date), "EEE, dd 'de' MMM", { locale: ptBR })}
+      </span>
+      <span className="h-px flex-1 bg-slate-200/70 dark:bg-white/[0.15]" />
+    </div>
+  );
+}
+
 function SearchBar({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
   return (
     <div className={cn("relative", className)}>
@@ -791,9 +810,10 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Alt 2', 'Movimentações'],
   ['Alt 3', 'Cartões'],
   ['Alt 4', 'Pessoas'],
-  ['Alt L', 'Lançar em lote'],
-  ['Alt N', 'Notificações'],
+  ['Ctrl D', 'Adicionar despesa'],
+  ['Ctrl L', 'Lançar em lote'],
   ['Ctrl K  ou  /', 'Buscar'],
+  ['Alt N', 'Notificações'],
   ['Ctrl B', 'Recolher o menu'],
   ['Ctrl ← →', 'Mês anterior / próximo']
 ];
@@ -930,6 +950,8 @@ export default function App() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalIndex, setGlobalIndex] = useState(0);
   const [isBatchOpen, setIsBatchOpen] = useState(false);
+  const overlayOpenRef = useRef(false);
+  const openRegistrarRef = useRef<((type?: TransactionType) => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!window.matchMedia('(min-width: 768px)').matches) return;
@@ -938,11 +960,18 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       // Ctrl+B recolhe/expande o menu; Ctrl+←/→ troca o mês.
       if (mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); return; }
-      // Alt+L abre o lançamento em lote; Alt+N abre/fecha as notificações.
-      if (e.altKey && !mod && !e.shiftKey && (e.code === 'KeyL' || e.code === 'KeyN')) {
+      // Ações com Ctrl: L = lançar em lote, D = adicionar despesa (K = buscar, mais abaixo).
+      if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyL' || e.code === 'KeyD')) {
         e.preventDefault();
+        if (overlayOpenRef.current) return;
         if (e.code === 'KeyL') setIsBatchOpen(true);
-        else setIsNotificationsOpen(v => !v);
+        else openRegistrarRef.current?.('expense');
+        return;
+      }
+      // Alt+N abre/fecha as notificações.
+      if (e.altKey && !mod && !e.shiftKey && e.code === 'KeyN') {
+        e.preventDefault();
+        setIsNotificationsOpen(v => !v);
         return;
       }
       // Alt+1…4 abre cada aba do menu (Resumo, Movimentações, Cartões, Pessoas).
@@ -2356,6 +2385,25 @@ export default function App() {
     const clamped = Math.max(0, Math.min(sortedPeople.length - 1, index));
     const person = sortedPeople[clamped];
     if (person && person.id !== selectedPersonId) setSelectedPersonId(person.id);
+  };
+
+  // Arrastar pelas bolinhas: a posição do dedo na faixa vira a posição no carrossel
+  // (sem o "encaixe" durante o arrasto, que o deixaria lento); ao soltar ele encaixa na pessoa.
+  const scrubPeople = (e: React.PointerEvent<HTMLDivElement>, start = false) => {
+    const el = peopleCarouselRef.current;
+    if (!el) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientX - rect.left - 24) / Math.max(1, rect.width - 48)));
+    if (start) el.style.scrollSnapType = 'none';
+    el.style.scrollBehavior = 'auto';
+    el.scrollLeft = f * (el.scrollWidth - el.clientWidth);
+  };
+  const endScrubPeople = () => {
+    const el = peopleCarouselRef.current;
+    if (!el) return;
+    const index = Math.max(0, Math.min(sortedPeople.length - 1, Math.round(el.scrollLeft / PEOPLE_CAROUSEL_ITEM_WIDTH)));
+    el.style.scrollSnapType = '';
+    scrollCarouselToIndex(() => peopleCarouselRef.current, index);
   };
 
   // Ao abrir a aba (ex: tocando numa pessoa na página inicial), leva o
@@ -3903,6 +3951,8 @@ export default function App() {
   const navRef = useRef({ fromPop: false, ignorePops: 0, overlayPushed: false, closedByPop: false, mounted: false });
   const backStateRef = useRef({ activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen });
   backStateRef.current = { activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen };
+  overlayOpenRef.current = anyOverlayOpen || isBatchOpen || isGlobalSearchOpen;
+  openRegistrarRef.current = handleOpenRegistrar;
 
   useEffect(() => {
     const nav = navRef.current;
@@ -5734,6 +5784,8 @@ export default function App() {
           <DialogTrigger 
             render={
               <Button 
+                title="Adicionar despesa (Ctrl D)"
+                aria-label="Adicionar lançamento"
                 className="w-16 h-16 rounded-full bg-primary hover:active:scale-90 shadow-deep p-0 border-[6px] border-white dark:border-[#312E68] transition-all duration-500 overflow-hidden group"
                 onClick={() => handleOpenRegistrar()}
               >
@@ -6724,38 +6776,19 @@ export default function App() {
         </nav>
 
         <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/[0.15] space-y-1">
-          {!sidebarCollapsed && <p className="px-3.5 pb-1 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9C98C8]">Atalhos</p>}
+          {!sidebarCollapsed && <p className="px-3.5 pb-1 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9C98C8]">Ações</p>}
           {(() => {
             const sideBtn = "w-full flex items-center gap-3 h-10 rounded-xl text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-slate-700 dark:hover:text-[#EDEAF9] transition-colors text-[13px] font-normal " + (sidebarCollapsed ? "justify-center" : "px-3.5");
-            const unread = notifications.filter(n => !n.read).length;
             return (
               <>
                 <button type="button" onClick={() => { setGlobalQuery(''); setGlobalIndex(0); setIsGlobalSearchOpen(true); }} className={sideBtn} aria-label="Buscar" title="Buscar (Ctrl+K ou /)">
                   <Search size={17} className="shrink-0" />
                   {!sidebarCollapsed && <><span className="flex-1 text-left">Buscar</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5">Ctrl K</kbd></>}
                 </button>
-                <button type="button" onClick={() => setIsBatchOpen(true)} className={sideBtn} aria-label="Lançar em lote" title="Lançar vários de uma vez (Alt L)">
+                <button type="button" onClick={() => setIsBatchOpen(true)} className={sideBtn} aria-label="Lançar em lote" title="Lançar vários de uma vez (Ctrl L)">
                   <Table2 size={17} className="shrink-0" />
-                  {!sidebarCollapsed && <><span className="flex-1 text-left">Lançar em lote</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">Alt L</kbd></>}
+                  {!sidebarCollapsed && <><span className="flex-1 text-left">Lançar em lote</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">Ctrl L</kbd></>}
                 </button>
-                <Popover open={isNotificationsOpen && isDesktopView} onOpenChange={setIsNotificationsOpen}>
-                  <PopoverTrigger
-                    render={
-                      <button type="button" className={cn(sideBtn, "relative")} aria-label="Notificações" title="Notificações (Alt N)">
-                        <span className="relative shrink-0">
-                          <Bell size={17} />
-                          {unread > 0 && (
-                            <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-400 text-white text-[9px] font-medium flex items-center justify-center">{unread}</span>
-                          )}
-                        </span>
-                        {!sidebarCollapsed && <><span className="flex-1 text-left">Notificações</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">Alt N</kbd></>}
-                      </button>
-                    }
-                  />
-                  <PopoverContent side="right" align="end" sideOffset={16} className="w-[420px] max-h-[min(640px,80vh)] p-0 gap-0 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] ring-1 ring-slate-200/70 dark:ring-white/[0.15] overflow-hidden flex flex-col">
-                    {notificationsPopoverBody}
-                  </PopoverContent>
-                </Popover>
               </>
             );
           })()}
@@ -6793,6 +6826,30 @@ export default function App() {
         </div>
       </aside>
 
+      {/* Notificações: canto superior direito (computador) */}
+      <div className="hidden md:block fixed top-2.5 right-4 z-30">
+        <Popover open={isNotificationsOpen && isDesktopView} onOpenChange={setIsNotificationsOpen}>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                className="group/bell relative w-10 h-10 rounded-full flex items-center justify-center text-slate-500 dark:text-[#C0BCE2] bg-white/70 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/15 hover:text-primary shadow-soft backdrop-blur transition-colors"
+                aria-label="Notificações"
+              >
+                <Bell size={18} />
+                {notifications.some(n => !n.read) && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-400 text-white text-[10px] font-medium flex items-center justify-center ring-2 ring-[#F6F4FD] dark:ring-[#252257]">{notifications.filter(n => !n.read).length}</span>
+                )}
+                <span role="tooltip" className="pointer-events-none absolute top-full right-0 mt-2 whitespace-nowrap rounded-lg bg-slate-800 dark:bg-[#EDEAF9] text-white dark:text-[#252257] text-[11px] font-medium px-2.5 py-1.5 shadow-deep opacity-0 group-hover/bell:opacity-100 transition-opacity delay-100">Notificações <kbd className="ml-1.5 opacity-70 font-normal">Alt N</kbd></span>
+              </button>
+            }
+          />
+          <PopoverContent side="bottom" align="end" sideOffset={10} className="w-[420px] max-h-[min(640px,80vh)] p-0 gap-0 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] ring-1 ring-slate-200/70 dark:ring-white/[0.15] overflow-hidden flex flex-col">
+            {notificationsPopoverBody}
+          </PopoverContent>
+        </Popover>
+      </div>
+
       {/* Main Content */}
       <main className="flex-1 p-6 pt-4 md:p-10 md:pt-8 max-w-[1600px] w-full pb-48 md:pb-32 lg:pb-8 text-slate-400 dark:text-[#B4B0D8]">
         {installBanner}
@@ -6804,7 +6861,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-8 pb-32 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:grid-flow-row-dense"
+              className="space-y-8 pb-32 lg:pb-14 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start lg:grid-flow-row-dense"
             >
               <div className="hidden">
                 <div>
@@ -6890,13 +6947,13 @@ export default function App() {
                       <>
                         <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4 lg:p-6">
                           <p className="text-sm font-normal text-emerald-600/70 dark:text-emerald-400/70 truncate">Receita</p>
-                          <p className="text-2xl font-heading font-medium tracking-tighter text-emerald-600 dark:text-emerald-400 truncate mt-1">
+                          <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-emerald-600 dark:text-emerald-400", moneyFit(ii, id))}>
                             R$ {ii}<span className="opacity-50 font-normal">,{id}</span>
                           </p>
                         </div>
                         <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4 lg:p-6">
                           <p className="text-sm font-normal text-rose-500/70 dark:text-rose-400/70 truncate">Despesa</p>
-                          <p className="text-2xl font-heading font-medium tracking-tighter text-rose-500 dark:text-rose-400 truncate mt-1">
+                          <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-rose-500 dark:text-rose-400", moneyFit(ei, ed))}>
                             R$ {ei}<span className="opacity-50 font-normal">,{ed}</span>
                           </p>
                         </div>
@@ -7231,6 +7288,8 @@ export default function App() {
 
                 <div className="space-y-5 md:space-y-0 md:flex md:items-center md:gap-3 lg:ml-auto">
                 {movTab === 'movimentacoes' && (
+                  <div className="flex items-center gap-2" role="group" aria-label="Filtrar Tudo por situação">
+                    <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] whitespace-nowrap"><Filter size={12} strokeWidth={2.5} />Situação</span>
                   <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner w-fit">
                     <button
                       onClick={() => setMovStatusFilter('all')}
@@ -7239,7 +7298,7 @@ export default function App() {
                         movStatusFilter === 'all' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
                       )}
                     >
-                      Tudo
+                      Todas
                     </button>
                     <button
                       onClick={() => setMovStatusFilter('planned')}
@@ -7259,6 +7318,7 @@ export default function App() {
                     >
                       Pago
                     </button>
+                  </div>
                   </div>
                 )}
 
@@ -7411,7 +7471,7 @@ export default function App() {
                         {(() => {
                           const [i, d] = (movStatusFilter === 'actual' ? stats.incomeActual : movStatusFilter === 'planned' ? stats.incomePlanned : stats.incomeTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
                           return (
-                            <p className="text-2xl font-heading font-medium tracking-tighter text-emerald-600 dark:text-emerald-400 truncate mt-1">
+                            <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-emerald-600 dark:text-emerald-400", moneyFit(i, d))}>
                               R$ {i}<span className="opacity-50 font-normal">,{d}</span>
                             </p>
                           );
@@ -7422,7 +7482,7 @@ export default function App() {
                         {(() => {
                           const [i, d] = (movStatusFilter === 'actual' ? stats.expensesActual : movStatusFilter === 'planned' ? stats.expensesPlanned : stats.expenseTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
                           return (
-                            <p className="text-2xl font-heading font-medium tracking-tighter text-rose-500 dark:text-rose-400 truncate mt-1">
+                            <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-rose-500 dark:text-rose-400", moneyFit(i, d))}>
                               R$ {i}<span className="opacity-50 font-normal">,{d}</span>
                             </p>
                           );
@@ -7450,6 +7510,13 @@ export default function App() {
                             </div>
                           );
                         };
+                        // Na ordem por data, uma divisão marca onde um dia termina e outro começa.
+                        const renderDays = (list: Transaction[]) => list.map((t, i) => (
+                          <React.Fragment key={t.id}>
+                            {movSortBy === 'date' && (i === 0 || list[i - 1].date !== t.date) && <DayDivider date={t.date} first={i === 0} />}
+                            {renderRow(t)}
+                          </React.Fragment>
+                        ));
                         if (filtered.length === 0) {
                           return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Nenhuma movimentação neste mês.</p>;
                         }
@@ -7464,13 +7531,13 @@ export default function App() {
                             {planned.length > 0 && (
                               <div className="space-y-2">
                                 {heading('Previstas', planned.length)}
-                                {planned.map(renderRow)}
+                                {renderDays(planned)}
                               </div>
                             )}
                             {done.length > 0 && (
                               <div className="space-y-2">
                                 {heading('Pagas e recebidas', done.length)}
-                                {done.map(renderRow)}
+                                {renderDays(done)}
                               </div>
                             )}
                           </div>
@@ -7522,7 +7589,7 @@ export default function App() {
                           </p>
                         </div>
                       ) : (
-                        list.map(t => {
+                        list.map((t, idx) => {
                           const category = categories.find(c => c.name === t.category);
                           const card = t.id.startsWith('bill-') ? cards.find(c => c.id === t.cardId) : undefined;
                           const billPerson = t.id.startsWith('person-bill-') ? people.find(pp => pp.id === t.id.replace('person-bill-', '')) : undefined;
@@ -7532,8 +7599,9 @@ export default function App() {
                           ].filter(Boolean).join(' · ');
                           const due = dueInfo(t);
                           return (
+                            <React.Fragment key={t.id}>
+                            {(idx === 0 || list[idx - 1].date !== t.date) && <DayDivider date={t.date} first={idx === 0} />}
                             <div
-                              key={t.id}
                               role="button"
                               tabIndex={0}
                               onClick={() => handleTransactionClick(t)}
@@ -7574,6 +7642,7 @@ export default function App() {
                                 </button>
                               </div>
                             </div>
+                            </React.Fragment>
                           );
                         })
                       )}
@@ -8032,8 +8101,8 @@ export default function App() {
                                 });
                               return (
                                 <>
-                                  <div className="flex items-center justify-between ml-2 gap-3">
-                                    <div className="flex items-center gap-2 min-w-0">
+                                  <div className="flex flex-wrap items-center justify-between ml-2 gap-x-3 gap-y-2">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                                       <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest shrink-0">
                                         Fatura de {format(selectedBillDate, "MMMM", { locale: ptBR })}
                                       </p>
@@ -8465,13 +8534,26 @@ export default function App() {
                     </div>
 
                     {sortedPeople.length > 1 && (
-                      <div className="flex items-center justify-center gap-1.5 -mt-3 lg:hidden">
+                      // Bolinhas: toque numa para ir até ela, ou arraste o dedo por esta faixa
+                      // para correr pelas pessoas rápido (a faixa toda funciona como uma barra).
+                      <div
+                        className="flex items-center justify-center gap-2 -mt-3 py-3 -mx-6 px-6 lg:hidden touch-none select-none cursor-pointer"
+                        role="slider"
+                        aria-label="Pessoas: arraste para trocar rápido"
+                        aria-valuemin={1}
+                        aria-valuemax={sortedPeople.length}
+                        aria-valuenow={Math.max(1, sortedPeople.findIndex(p => p.id === selectedPersonId) + 1)}
+                        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubPeople(e, true); }}
+                        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubPeople(e); }}
+                        onPointerUp={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); endScrubPeople(); }}
+                        onPointerCancel={endScrubPeople}
+                      >
                         {sortedPeople.map(person => (
                           <div
                             key={person.id}
                             className={cn(
-                              "h-1.5 rounded-full transition-all",
-                              (sortedPeople.some(p => p.id === selectedPersonId) ? selectedPersonId : sortedPeople[0]?.id) === person.id ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#57529A]"
+                              "h-2 rounded-full transition-all",
+                              (sortedPeople.some(p => p.id === selectedPersonId) ? selectedPersonId : sortedPeople[0]?.id) === person.id ? "w-6 bg-primary" : "w-2 bg-slate-200 dark:bg-[#57529A]"
                             )}
                           />
                         ))}
