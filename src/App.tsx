@@ -54,7 +54,10 @@ import {
   Check,
   Search,
   X,
-  Delete
+  Delete,
+  Upload,
+  FileDown,
+  Undo2
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'motion/react';
 import {
@@ -66,6 +69,9 @@ import { Input } from '@/components/ui/input';
 import { createPortal } from 'react-dom';
 import { ImageCropper } from './ImageCropper';
 import { useDragScroll } from './useDragScroll';
+import { SegmentedDateInput } from './SegmentedDateInput';
+import { PersonAvatar } from './PersonAvatar';
+import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
 import * as offline from './offline';
 import { Badge } from '@/components/ui/badge';
@@ -254,6 +260,15 @@ const parseCurrency = (value: string) => {
   if (!value) return 0;
   return parseFloat(value.replace(/\./g, '').replace(',', '.'));
 };
+
+/**
+ * Estorno no cartão: um lançamento de cartão com a categoria reservada "Estorno".
+ * Ele cai na fatura pela data, como uma compra, mas o valor é ABATIDO da fatura.
+ */
+const REFUND_CATEGORY = 'Estorno';
+const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === 'card_purchase' && t.category === REFUND_CATEGORY;
+/** Valor com que o lançamento entra na fatura/gastos: negativo se for estorno. */
+const billAmount = (t: Transaction) => (isCardRefund(t) ? -t.amount : t.amount);
 
 // Nth business day (Mon-Fri) of a given month — does not account for holidays.
 const getNthBusinessDay = (year: number, monthIndex: number, n: number): Date => {
@@ -802,12 +817,20 @@ export default function App() {
   }, [darkMode]);
 
   const [installPrompt, setInstallPrompt] = useState<any>(null);
-  const [isStandalone, setIsStandalone] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return ['standalone', 'fullscreen', 'minimal-ui'].some(m => window.matchMedia(`(display-mode: ${m})`).matches) || (window.navigator as any).standalone === true;
+  });
   const [isIOSDevice, setIsIOSDevice] = useState(false);
+  // Aviso "instale o app" no celular: aparece em toda abertura pelo navegador
+  // (fechar vale só até recarregar a página).
+  const [installBannerHidden, setInstallBannerHidden] = useState(false);
+  const isPhoneBrowser = typeof window !== 'undefined' &&
+    (/android|iphone|ipod|mobile/i.test(window.navigator.userAgent) || (window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 768));
   const [showIOSInstallHelp, setShowIOSInstallHelp] = useState(false);
 
   useEffect(() => {
-    setIsStandalone(window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone === true);
+    setIsStandalone(['standalone', 'fullscreen', 'minimal-ui'].some(m => window.matchMedia(`(display-mode: ${m})`).matches) || (window.navigator as any).standalone === true);
     setIsIOSDevice(/iphone|ipad|ipod/i.test(window.navigator.userAgent));
 
     const onBeforeInstall = (e: Event) => {
@@ -890,6 +913,16 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       // Ctrl+B recolhe/expande o menu; Ctrl+←/→ troca o mês.
       if (mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); return; }
+      // Alt+1…4 abre cada aba do menu (Resumo, Movimentações, Cartões, Pessoas).
+      if (e.altKey && !mod && !e.shiftKey) {
+        const tab = ({ Digit1: 'visao-geral', Digit2: 'despesas', Digit3: 'cartoes', Digit4: 'pessoas' } as Record<string, string>)[e.code];
+        if (tab) {
+          e.preventDefault();
+          setActiveTab(tab as typeof activeTab);
+          if (tab === 'visao-geral' || tab === 'despesas') setSelectedCard(null);
+          return;
+        }
+      }
       if (mod && !e.altKey && !typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault();
         setCurrentDate(d => addMonths(d, e.key === 'ArrowRight' ? 1 : -1));
@@ -932,6 +965,11 @@ export default function App() {
     try { return localStorage.getItem('financeiro:selectedPerson') || null; } catch { return null; }
   });
   useEffect(() => { try { selectedPersonId ? localStorage.setItem('financeiro:selectedPerson', selectedPersonId) : localStorage.removeItem('financeiro:selectedPerson'); } catch { /* ignore */ } }, [selectedPersonId]);
+  // A pessoa/cartão lembrados no aparelho podem ser de outra conta (ou já ter sido apagados):
+  // com a lista carregada, descarta o que não existe mais.
+  useEffect(() => {
+    if (people.length > 0 && selectedPersonId && !people.some(p => p.id === selectedPersonId)) setSelectedPersonId(null);
+  }, [people, selectedPersonId]);
   const [groupMode, setGroupMode] = useState<'date' | 'category' | 'person'>('date');
   const [sortMode, setSortMode] = useState<'date' | 'min' | 'max'>('date');
   const [alertConfig, setAlertConfig] = useState<{ open: boolean, title: string, message: string }>({ open: false, title: '', message: '' });
@@ -1258,7 +1296,7 @@ export default function App() {
                 const name = fullName || o.nickname || o.username || 'Contato';
                 await api.createPerson(user.id, {
                   name,
-                  image: o.photoURL || `https://picsum.photos/seed/${name}/100/100`,
+                  image: o.photoURL || '',
                   visible: true,
                   linkedUserId: o.id
                 });
@@ -1357,7 +1395,7 @@ export default function App() {
           const name = fullName || owner.nickname || owner.username || 'Contato';
           await api.createPerson(user.id, {
             name,
-            image: owner.photoURL || `https://picsum.photos/seed/${name}/100/100`,
+            image: owner.photoURL || '',
             visible: true,
             linkedUserId: owner.id
           });
@@ -1678,9 +1716,10 @@ export default function App() {
 
   /** Fatura sintética de um cartão num mês (soma das compras cuja competência cai nesse mês). */
   const computeCardBill = (card: Card, month: Date): Transaction => {
-    const amount = transactions
+    let amount = transactions
       .filter(t => t.type === 'card_purchase' && t.cardId === card.id && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === format(month, 'yyyy-MM'))
-      .reduce((acc, t) => acc + t.amount, 0);
+      .reduce((acc, t) => acc + billAmount(t), 0);
+    amount = Math.max(0, Math.round(amount * 100) / 100); // estorno maior que as compras: fatura zerada
 
     const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
     const dueDay = card.dueDay ? Math.min(Number(card.dueDay), daysInMonth) : daysInMonth;
@@ -2132,6 +2171,31 @@ export default function App() {
   // Gráfico de evolução da fatura (aba Cartões, mobile) — 6 meses do cartão
   // ativo; clicar numa barra seleciona o mês e mostra os itens logo abaixo.
   const [selectedBillDate, setSelectedBillDate] = useState<Date>(currentDate);
+
+  // Estorno no cartão: valor que abate a fatura (ver REFUND_CATEGORY).
+  const [isRefundOpen, setIsRefundOpen] = useState(false);
+  const [refundDesc, setRefundDesc] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundDate, setRefundDate] = useState('');
+  const [refundSaving, setRefundSaving] = useState(false);
+  const openRefund = () => {
+    const card = cards.find(c => c.id === selectedCard) || cards[0];
+    // Sugere uma data que caia na fatura que está aberta na tela.
+    const todayIso = format(new Date(), 'yyyy-MM-dd');
+    const inBill = (iso: string) => !!card && format(getTransactionEffectiveMonth({ type: 'card_purchase', cardId: card.id, date: iso, category: REFUND_CATEGORY } as Transaction), 'yyyy-MM') === format(selectedBillDate, 'yyyy-MM');
+    let suggested = todayIso;
+    if (!inBill(todayIso)) {
+      const first = startOfMonth(selectedBillDate);
+      for (let d = 0; d < 62; d++) {
+        const iso = format(addDays(subMonths(first, 1), d), 'yyyy-MM-dd');
+        if (inBill(iso)) { suggested = iso; break; }
+      }
+    }
+    setRefundDesc('');
+    setRefundAmount('');
+    setRefundDate(suggested);
+    setIsRefundOpen(true);
+  };
   useEffect(() => {
     if (activeTab === 'cartoes') setSelectedBillDate(currentDate);
   }, [selectedCard, activeTab, currentDate]);
@@ -2481,11 +2545,11 @@ export default function App() {
 
     const expensesPlanned = monthTransactions
       .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && effectiveStatus(t) === 'planned')
-      .reduce((acc, t) => acc + t.amount, 0) - netted.expensesPlanned;
+      .reduce((acc, t) => acc + billAmount(t), 0) - netted.expensesPlanned;
 
     const expensesActual = monthTransactions
       .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && effectiveStatus(t) === 'actual')
-      .reduce((acc, t) => acc + t.amount, 0) - netted.expensesActual;
+      .reduce((acc, t) => acc + billAmount(t), 0) - netted.expensesActual;
 
     const incomeTotal = incomeActual + incomePlanned;
     const expenseTotal = expensesActual + expensesPlanned;
@@ -2494,7 +2558,7 @@ export default function App() {
       ...card,
       total: transactions
         .filter(t => t.type === 'card_purchase' && t.cardId === card.id)
-        .reduce((acc, t) => acc + t.amount, 0)
+        .reduce((acc, t) => acc + billAmount(t), 0)
     }));
 
     return {
@@ -2535,7 +2599,7 @@ export default function App() {
           .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && !isBillPaymentRow(t) &&
             (t.categoryId ? t.categoryId === c.id : t.category === c.name) &&
             format(getTransactionEffectiveMonth(t), 'yyyy-MM') === key)
-          .reduce((acc, t) => acc + t.amount, 0);
+          .reduce((acc, t) => acc + billAmount(t), 0);
         const budget = c.monthlyBudget as number;
         return { category: c, spent, budget, pct: budget > 0 ? spent / budget : 0 };
       })
@@ -2571,7 +2635,7 @@ export default function App() {
       name: cat,
       value: currentMonthTransactions
         .filter(t => catOf(t) === cat && (t.type === 'expense' || t.type === 'card_purchase'))
-        .reduce((acc, t) => acc + t.amount, 0)
+        .reduce((acc, t) => acc + billAmount(t), 0)
     })).filter(d => d.value > 0);
   }, [transactions, currentDate, cards, onlyCompleted]);
 
@@ -2591,7 +2655,7 @@ export default function App() {
       const nettedIncome = netted.incomeActual + (onlyCompleted ? 0 : netted.incomePlanned);
       const nettedExpense = netted.expensesActual + (onlyCompleted ? 0 : netted.expensesPlanned);
       const income = monthTransactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0) - nettedIncome;
-      const expense = monthTransactions.filter(t => t.type === 'expense' || t.type === 'card_purchase').reduce((acc, t) => acc + t.amount, 0) - nettedExpense;
+      const expense = monthTransactions.filter(t => t.type === 'expense' || t.type === 'card_purchase').reduce((acc, t) => acc + billAmount(t), 0) - nettedExpense;
 
       data.push({
         name: format(date, 'MMM', { locale: ptBR }),
@@ -2603,6 +2667,47 @@ export default function App() {
     }
     return data;
   }, [transactions, people, cards, currentDate, onlyCompleted]);
+
+  const handleSaveRefund = async () => {
+    const card = cards.find(c => c.id === selectedCard) || cards[0];
+    if (!user || !card || refundSaving) return;
+    const amount = parseCurrency(refundAmount);
+    if (!amount || amount <= 0) { showAlert('Valor necessário', 'Informe o valor do estorno.'); return; }
+    if (!refundDate) { showAlert('Data necessária', 'Informe a data do estorno.'); return; }
+    if (!requireOnline('Registrar estorno')) return;
+    setRefundSaving(true);
+    try {
+      const row = {
+        id: api.newTransactionId(),
+        userId: user.id,
+        type: 'card_purchase' as TransactionType,
+        description: refundDesc.trim() || 'Estorno',
+        amount,
+        date: refundDate,
+        category: REFUND_CATEGORY,
+        recurrence: 'none' as RecurrenceType,
+        recurrenceEndDate: null,
+        installments: null,
+        status: 'planned' as const,
+        cardId: card.id,
+        payerPayee: 'geral',
+        assignments: [],
+        linkedToCard: false,
+        linkedTransactionId: null,
+        seriesId: null,
+        actualDate: null,
+        owedByPerson: null
+      } as Transaction & { userId: string };
+      await api.insertTransactions([row]);
+      setTransactions(prev => (prev.some(t => t.id === row.id) ? prev : [...prev, row]));
+      setIsRefundOpen(false);
+      void loadTransactions();
+    } catch (err) {
+      showAlert('Não foi possível registrar o estorno', extractErrorMessage(err));
+    } finally {
+      setRefundSaving(false);
+    }
+  };
 
   const COLORS = ['#8A7FF5', '#37D6A3', '#FF6F61', '#FDB8D7', '#6FA8FF', '#FFC168'];
 
@@ -2625,7 +2730,7 @@ export default function App() {
 
     setIsSubmitting(true);
     try {
-      const assignments = personSplits.length > 0 ? computeShareAssignments(amount) : [];
+      const assignments = personSplits.length > 0 ? computeShareAssignments(amount, splitTotal ? { count: installmentCount } : undefined) : [];
 
       // Ensure type is correct based on cardId presence if it was confused
       const resolvedType: TransactionType = (newTransaction.type === 'expense' && newTransaction.cardId) ? 'card_purchase' : (newTransaction.type as TransactionType);
@@ -3060,11 +3165,13 @@ export default function App() {
         if (splitTotal) {
           const leftoverCents = Math.round(enteredAmount * 100) - Math.round(amount * 100) * installmentCount;
           const firstParcel = rows.find(r => !r.linkedToCard && r.installments?.current === 1);
-          if (firstParcel && leftoverCents > 0) {
-            firstParcel.amount = (Math.round(firstParcel.amount * 100) + leftoverCents) / 100;
+          // Os centavos que sobram (da compra ou do valor em reais de uma pessoa) vão para a 1ª parcela.
+          const hasValueSplit = personSplits.some(sp => sp.type === 'value');
+          if (firstParcel && (leftoverCents > 0 || hasValueSplit)) {
+            if (leftoverCents > 0) firstParcel.amount = (Math.round(firstParcel.amount * 100) + leftoverCents) / 100;
             // A divisão com pessoas da 1ª parcela acompanha o valor maior.
             if (firstParcel.assignments && firstParcel.assignments.length > 0) {
-              const firstShares = computeShareAssignments(firstParcel.amount);
+              const firstShares = computeShareAssignments(firstParcel.amount, { count: installmentCount, first: true });
               firstParcel.assignments = firstShares;
               rows.forEach(r => {
                 if (r.linkedToCard && r.linkedTransactionId === firstParcel.id) {
@@ -3344,7 +3451,7 @@ export default function App() {
         name: newPersonName.trim(),
         ...(newPersonColor ? { color: newPersonColor } : {}),
         phone: newPersonPhone.trim() || undefined,
-        image: newPersonImage || `https://picsum.photos/seed/${newPersonName}/100/100`,
+        image: newPersonImage || '',
         linkedUserId: personLinkSelected?.id || null
       };
       const save = async (data: typeof personData) => {
@@ -3845,6 +3952,32 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const installBanner = isPhoneBrowser && !isStandalone && !installBannerHidden ? (
+    <div role="note" className="md:hidden mb-4 flex items-start gap-3 rounded-3xl bg-primary/10 dark:bg-primary/15 ring-1 ring-primary/20 pl-4 pr-2 py-3">
+      <div className="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center shrink-0 mt-0.5">
+        <Smartphone size={17} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-slate-800 dark:text-[#EDEAF9] leading-snug">Instale o app para uma experiência melhor</p>
+        <p className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC] leading-snug mt-0.5">
+          {installPrompt
+            ? 'Abre direto da tela inicial, em tela cheia, e funciona até sem internet.'
+            : isIOSDevice
+              ? 'Toque em Compartilhar e depois em "Adicionar à Tela de Início".'
+              : 'No menu do navegador, escolha "Instalar aplicativo" ou "Adicionar à tela inicial".'}
+        </p>
+        {(installPrompt || isIOSDevice) && (
+          <button type="button" onClick={handleInstallApp} className="mt-2 h-8 px-4 rounded-full bg-primary text-white text-xs font-medium active:scale-95 transition-transform">
+            {installPrompt ? 'Instalar agora' : 'Como instalar'}
+          </button>
+        )}
+      </div>
+      <button type="button" onClick={() => setInstallBannerHidden(true)} className="w-8 h-8 rounded-full text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center shrink-0" aria-label="Fechar aviso">
+        <X size={15} />
+      </button>
+    </div>
+  ) : null;
+
   if (!isAuthReady) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
@@ -3928,6 +4061,7 @@ export default function App() {
 
     return (
       <div className="min-h-screen flex flex-col p-6">
+        <div className="max-w-sm w-full mx-auto">{installBanner}</div>
         <div className="flex-1 flex flex-col justify-center max-w-sm w-full mx-auto">
           <div className="flex items-center gap-3 mb-10">
             <img src="/icon-192.png" alt="" className="w-11 h-11 rounded-2xl object-cover shadow-bubbly rotate-3 shrink-0" />
@@ -4134,11 +4268,7 @@ export default function App() {
       {personLinkSelected ? (
         <>
         <div className="rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm flex items-center gap-3 p-3">
-          <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center font-medium overflow-hidden shrink-0">
-            {(newPersonImage || personLinkSelected.photoURL)
-              ? <img src={newPersonImage || personLinkSelected.photoURL} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-              : (personLinkSelected.firstName || personLinkSelected.username || '?').charAt(0).toUpperCase()}
-          </div>
+          <PersonAvatar image={newPersonImage || personLinkSelected.photoURL} className="w-12 h-12 rounded-full" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{newPersonName || personLinkSelected.nickname}</p>
             <p className="text-xs font-normal text-primary flex items-center gap-1 truncate"><UserCheck size={12} />@{personLinkSelected.username}</p>
@@ -4252,11 +4382,7 @@ export default function App() {
           onClick={() => fileInputRef.current?.click()}
           className="w-20 h-20 rounded-3xl bg-white dark:bg-[#211E4A] border-2 border-dashed border-slate-200 dark:border-[#423D78] flex items-center justify-center overflow-hidden hover:border-primary transition-all group shrink-0 shadow-sm"
         >
-          {newPersonImage ? (
-            <img src={newPersonImage} alt="Preview" className="w-full h-full object-cover" />
-          ) : (
-            <Users size={28} className="text-slate-300 dark:text-[#7E7AAA] group-hover:text-primary" />
-          )}
+          <PersonAvatar image={newPersonImage} alt="Preview" className="w-full h-full" bgClassName="bg-transparent" silhouetteClassName="text-slate-300 dark:text-[#5E5A8A] group-hover:text-primary/60" />
         </button>
         <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageChange} />
         <div className="flex-1 space-y-1">
@@ -4290,10 +4416,25 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const brlFmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-  const computeShareAssignments = (total: number) => {
+  /**
+   * Divisão do lançamento entre as pessoas. `total` é o valor de UMA ocorrência.
+   * Em "O total da compra" no parcelado, o valor em reais digitado para a pessoa
+   * é o total dela na compra inteira: passe `parcels` para dividi-lo entre as
+   * parcelas (os centavos que sobram vão para a 1ª). Porcentagem, partes e o
+   * modo "valor da parcela" continuam como antes.
+   */
+  const computeShareAssignments = (total: number, parcels?: { count: number; first?: boolean }) => {
     const isIncome = newTransaction.type === 'income';
     const withMe = shareWithMe && !isIncome;
-    const base = personSplits.map(sp => ({ personId: sp.personId, type: sp.type, value: sp.value }));
+    const base = personSplits.map(sp => {
+      if (parcels && parcels.count > 1 && sp.type === 'value') {
+        const cents = Math.round(parseCurrency(sp.value) * 100) || 0;
+        const each = Math.floor(cents / parcels.count);
+        const mine = parcels.first ? each + (cents - each * parcels.count) : each;
+        return { personId: sp.personId, type: sp.type, value: maskCurrency(String(mine)) };
+      }
+      return { personId: sp.personId, type: sp.type, value: sp.value };
+    });
     const splits = withMe ? [...base, { personId: '__me', type: 'parts' as const, value: '1' }] : base;
     return getAssignmentsFromSplits(total, splits)
       .filter(a => a.personId !== '__me')
@@ -4482,7 +4623,7 @@ export default function App() {
                     : "bg-slate-50 dark:bg-[#2A2755] border-transparent text-slate-400 dark:text-[#9D99BC]"
                 )}
               >
-                <img src={p.image} alt="" className="w-5 h-5 rounded-full object-cover" />
+                <PersonAvatar image={p.image} className="w-5 h-5 rounded-full" />
                 {p.name}
               </button>
             );
@@ -4531,12 +4672,22 @@ export default function App() {
             const isEditing = editingShareId === split.personId;
             return (
               <div key={split.personId} className="flex items-center gap-2.5 bg-slate-50 dark:bg-[#2A2755] rounded-2xl pl-2.5 pr-2 py-2">
-                <img src={person?.image} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+                <PersonAvatar image={person?.image} className="w-9 h-9 rounded-full" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{person?.name}</p>
                   <p className={cn("text-[11px] font-medium truncate", owes ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>
                     {owes ? `← ${firstName} te ${isIncomeTx ? 'paga' : 'deve'}` : `→ você deve a ${firstName}`}
                   </p>
+                  {isInstallment && installmentValueMode === 'total' && !editingTransaction && installmentCount > 1 && split.type === 'value' && (() => {
+                    const cents = Math.round(share * 100);
+                    const each = Math.floor(cents / installmentCount);
+                    const extra = cents - each * installmentCount;
+                    return (
+                      <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                        {installmentCount}× de {brlFmt(each / 100)}{extra > 0 ? ` · 1ª de ${brlFmt((each + extra) / 100)}` : ''}
+                      </p>
+                    );
+                  })()}
                 </div>
                 {isEditing ? (
                   <input
@@ -4711,10 +4862,8 @@ export default function App() {
               <div className="relative shrink-0">
                 {isSystem ? (
                   <img src="/icon-192.png" alt="" className="w-10 h-10 rounded-full object-cover" />
-                ) : sender?.image ? (
-                  <img src={sender.image} alt="" className="w-10 h-10 rounded-full object-cover" />
                 ) : (
-                  <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center font-medium text-sm">{senderName.charAt(0).toUpperCase()}</div>
+                  <PersonAvatar image={sender?.image} className="w-10 h-10 rounded-full" />
                 )}
                 <span className={cn(
                   "absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#211E4A] flex items-center justify-center text-white",
@@ -5890,7 +6039,7 @@ export default function App() {
               const hits: Hit[] = [];
               if (q.trim()) {
                 people.filter(pp => matchesQuery(q, pp.name)).slice(0, 4).forEach(pp => hits.push({
-                  key: `p-${pp.id}`, icon: pp.image ? <img src={pp.image} alt="" className="w-7 h-7 rounded-full object-cover" /> : <Users size={16} />,
+                  key: `p-${pp.id}`, icon: <PersonAvatar image={pp.image} className="w-7 h-7 rounded-full" />,
                   title: pp.name, sub: 'Pessoa', run: () => { setSelectedPersonId(pp.id); setActiveTab('pessoas'); }
                 }));
                 cards.filter(c => matchesQuery(q, c.name)).slice(0, 4).forEach(c => hits.push({
@@ -5954,6 +6103,68 @@ export default function App() {
                     ))}
                   </div>
                 </>
+              );
+            })()}
+          </DialogContent>
+        </Dialog>
+
+        {/* Estorno no cartão: valor que abate a fatura */}
+        <Dialog open={isRefundOpen} onOpenChange={setIsRefundOpen}>
+          <DialogContent className="sm:max-w-md rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+            {(() => {
+              const card = cards.find(c => c.id === selectedCard) || cards[0];
+              const billMonth = card && refundDate
+                ? getTransactionEffectiveMonth({ type: 'card_purchase', cardId: card.id, date: refundDate, category: REFUND_CATEGORY } as Transaction)
+                : null;
+              return (
+                <div className="p-6 space-y-5">
+                  <DialogHeader>
+                    <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Registrar estorno</DialogTitle>
+                    <DialogDescription className="text-xs leading-relaxed">
+                      O valor é diminuído da fatura{card ? ` do ${card.name}` : ''}. Use para devoluções, cancelamentos e créditos que vieram na fatura.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Valor do estorno</Label>
+                    <div className="relative">
+                      <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#9D99BC]">R$</span>
+                      <Input
+                        autoFocus
+                        inputMode="numeric"
+                        placeholder="0,00"
+                        className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-medium text-lg pl-12 pr-5 shadow-sm tabular-nums"
+                        value={refundAmount}
+                        onChange={(e) => setRefundAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleSaveRefund(); }}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Descrição (opcional)</Label>
+                    <Input
+                      placeholder="Ex: Devolução da loja"
+                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+                      value={refundDesc}
+                      onChange={(e) => setRefundDesc(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSaveRefund(); }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Data</Label>
+                    <DateField value={refundDate} onChange={setRefundDate} className="h-12 rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm" />
+                    {billMonth && (
+                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] ml-1 pt-1">
+                        Entra na fatura de <strong className="font-medium text-slate-600 dark:text-[#C5C1E5]">{format(billMonth, "MMMM 'de' yyyy", { locale: ptBR })}</strong>.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" onClick={() => setIsRefundOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C5C1E5] hover:bg-slate-100 dark:hover:bg-[#2A2755]">Cancelar</button>
+                    <Button onClick={handleSaveRefund} disabled={refundSaving || !parseCurrency(refundAmount)} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
+                      {refundSaving ? 'Salvando…' : 'Registrar estorno'}
+                    </Button>
+                  </div>
+                </div>
               );
             })()}
           </DialogContent>
@@ -6398,6 +6609,7 @@ export default function App() {
             onClick={() => { setActiveTab('visao-geral'); setSelectedCard(null); }}
             icon={<Home size={19} />}
             label="Resumo"
+            shortcut="Alt 1"
           />
           <NavItem
             collapsed={sidebarCollapsed}
@@ -6405,6 +6617,7 @@ export default function App() {
             onClick={() => { setActiveTab('despesas'); setSelectedCard(null); }}
             icon={<ArrowUpDown size={19} />}
             label="Movimentações"
+            shortcut="Alt 2"
           />
           <NavItem
             collapsed={sidebarCollapsed}
@@ -6412,6 +6625,7 @@ export default function App() {
             onClick={() => setActiveTab('cartoes')}
             icon={<CreditCard size={19} />}
             label="Cartões"
+            shortcut="Alt 3"
           />
           <NavItem
             collapsed={sidebarCollapsed}
@@ -6419,6 +6633,7 @@ export default function App() {
             onClick={() => setActiveTab('pessoas')}
             icon={<Users size={19} />}
             label="Pessoas"
+            shortcut="Alt 4"
           />
         </nav>
 
@@ -6487,6 +6702,7 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 p-6 pt-4 md:p-10 md:pt-8 max-w-[1600px] w-full pb-48 md:pb-32 lg:pb-8 text-slate-400 dark:text-[#9D99BC]">
+        {installBanner}
         <AnimatePresence mode="wait">
           {activeTab === 'visao-geral' && (
             <motion.div
@@ -6623,7 +6839,7 @@ export default function App() {
                             >
                               <span className="relative">
                                 <span className={cn("block w-12 h-12 rounded-full overflow-hidden shadow-soft", debt > 0 && "ring-2 ring-emerald-400 ring-offset-2 ring-offset-background", debt < 0 && "ring-2 ring-rose-400 ring-offset-2 ring-offset-background")}>
-                                  <img src={p.image || `https://picsum.photos/seed/${p.name}/100/100`} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                  <PersonAvatar image={p.image} className="w-full h-full" />
                                 </span>
                                 {debt !== 0 && (
                                   <span className={cn("absolute left-1/2 -translate-x-1/2 -bottom-2 whitespace-nowrap rounded-full text-white text-[9px] font-medium leading-none px-1.5 py-[3px] tabular-nums shadow-soft", debt > 0 ? "bg-emerald-500" : "bg-rose-500")}>
@@ -6916,6 +7132,8 @@ export default function App() {
                   </button>
                 </div>
 
+                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="hidden lg:block lg:w-80" />
+
                 <div className="space-y-5 md:space-y-0 md:flex md:items-center md:gap-3 lg:ml-auto">
                 {movTab === 'movimentacoes' && (
                   <div className="flex bg-slate-100 dark:bg-[#312D62] p-1 rounded-full shadow-inner w-fit">
@@ -6949,25 +7167,7 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="relative md:flex-1 md:max-w-sm">
-                  <Search size={16} strokeWidth={2.5} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#7E7AAA]" />
-                  <Input
-                    placeholder="Buscar movimentação ou valor"
-                    className="h-11 rounded-full border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm pl-11 pr-11 shadow-sm"
-                    value={movSearchQuery}
-                    onChange={(e) => setMovSearchQuery(e.target.value)}
-                  />
-                  {movSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setMovSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 dark:text-[#9D99BC] hover:text-slate-600 dark:hover:text-[#C5C1E5]"
-                      aria-label="Limpar busca"
-                    >
-                      <X size={14} strokeWidth={2.5} />
-                    </button>
-                  )}
-                </div>
+                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="md:flex-1 md:max-w-sm lg:hidden" />
                 <SortControl by={movSortBy} dir={movSortDir} onBy={setMovSortBy} onDir={() => setMovSortDir(d => d === 'desc' ? 'asc' : 'desc')} />
                 </div>
               </div>
@@ -7246,7 +7446,7 @@ export default function App() {
                             >
                               <div className="flex items-center gap-3">
                                 {billPerson ? (
-                                  <img src={billPerson.image || `https://picsum.photos/seed/${billPerson.name}/100/100`} alt="" className="w-11 h-11 rounded-2xl object-cover shrink-0" />
+                                  <PersonAvatar image={billPerson.image} className="w-11 h-11 rounded-2xl" />
                                 ) : card ? (
                                   <div className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0" style={{ backgroundColor: card.color }}>
                                     <CreditCard size={18} />
@@ -7661,7 +7861,7 @@ export default function App() {
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
-                      const billTotal = cardBillItems.reduce((acc, t) => acc + t.amount, 0);
+                      const billTotal = Math.max(0, Math.round(cardBillItems.reduce((acc, t) => acc + billAmount(t), 0) * 100) / 100);
                       const billPaid = isCardBillPaid(activeCard.id, selectedBillDate);
                       return (
                         <>
@@ -7726,15 +7926,25 @@ export default function App() {
                                         {billPaid ? 'Paga' : 'Em aberto'}
                                       </span>
                                     </div>
-                                    {!billPaid && cardBillItems.length > 0 && (
+                                    <div className="flex items-center gap-2 shrink-0">
                                       <button
                                         type="button"
-                                        onClick={startPay}
-                                        className="h-9 px-5 rounded-full bg-primary text-white font-medium text-xs active:scale-95 transition-all shrink-0"
+                                        onClick={openRefund}
+                                        title="Registrar um estorno: abate o valor da fatura"
+                                        className="h-9 px-3.5 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary font-medium text-xs active:scale-95 transition-all flex items-center gap-1.5"
                                       >
-                                        Pagar fatura
+                                        <Undo2 size={13} strokeWidth={2.5} /> Estorno
                                       </button>
-                                    )}
+                                      {!billPaid && cardBillItems.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={startPay}
+                                          className="h-9 px-5 rounded-full bg-primary text-white font-medium text-xs active:scale-95 transition-all shrink-0"
+                                        >
+                                          Pagar fatura
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                   <div className="ml-2">
                                     <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
@@ -7791,7 +8001,7 @@ export default function App() {
                                               onClick={() => handleTransactionClick(t)}
                                               hideStatus
                                               sharedWith={sharedWithOf(t)}
-                                              categoryIcon={categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON}
+                                              categoryIcon={isCardRefund(t) ? '↩️' : (categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON)}
                                             />
                                           </React.Fragment>
                                         );
@@ -8032,49 +8242,81 @@ export default function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-10 lg:items-start">
+                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 lg:items-start">
                   <div className="space-y-6 lg:sticky lg:top-8 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5">
                     <div
                       ref={peopleCarouselRef}
                       onScroll={handlePeopleCarouselScroll}
                       {...carouselDrag}
-                      className="flex gap-4 overflow-x-auto snap-x snap-mandatory scrollbar-hide -mx-6 px-6 pt-1 pb-10 -mb-8 cursor-grab lg:grid lg:grid-cols-2 lg:gap-3 lg:overflow-visible lg:snap-none lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mb-0 lg:cursor-default"
+                      className="flex gap-4 overflow-x-auto snap-x snap-mandatory scrollbar-hide -mx-6 px-6 pt-1 pb-10 -mb-8 cursor-grab lg:flex lg:flex-col lg:gap-1.5 lg:overflow-visible lg:snap-none lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mb-0 lg:cursor-default"
                     >
                       {sortedPeople.map(person => {
                         const monthCharges = getPersonMonthlyCharges(person.id, selectedChargeDate);
                         return (
-                          <div key={person.id} className={cn("w-[210px] shrink-0 snap-center lg:w-auto rounded-[1.65rem]", (selectedPersonId || people[0]?.id) === person.id && "lg:ring-2 lg:ring-primary lg:ring-offset-4 lg:ring-offset-[#F6F4FD] dark:lg:ring-offset-[#17153A]")}>
+                          <div key={person.id} className="w-[210px] shrink-0 snap-center lg:w-auto rounded-[1.65rem] lg:rounded-2xl">
+                            {/* Desktop: linha compacta (foto, nome, saldo do mês) */}
+                            {(() => {
+                              const selected = (selectedPersonId || people[0]?.id) === person.id;
+                              const firstName = person.name.split(' ')[0];
+                              return (
+                                <div
+                                  onClick={() => setSelectedPersonId(person.id)}
+                                  role="button"
+                                  tabIndex={0}
+                                  className={cn(
+                                    "hidden lg:flex items-center gap-3 rounded-2xl pl-2.5 pr-2 py-2 cursor-pointer group transition-all",
+                                    selected ? "bg-primary/10 ring-1 ring-primary/40" : "bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                  )}
+                                >
+                                  <span className="shrink-0 rounded-full p-[2px]" style={{ backgroundColor: getPersonColor(person) }}>
+                                    <PersonAvatar image={person.image} className="w-9 h-9 rounded-full border-2 border-white dark:border-[#211E4A]" />
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className={cn("text-sm truncate", selected ? "font-medium text-primary" : "font-medium text-slate-700 dark:text-[#EDEAF9]")}>{person.name}</p>
+                                    <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                                      {monthCharges.balance > 0 ? `${firstName} te deve` : monthCharges.balance < 0 ? 'Você deve' : 'Quites'}
+                                    </p>
+                                  </div>
+                                  <span className={cn("text-sm font-medium tabular-nums shrink-0", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#5E5A8A]")}>
+                                    {monthCharges.balance === 0 ? '—' : `R$ ${Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-300 dark:text-[#7E7AAA] opacity-0 group-hover:opacity-100 hover:text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-opacity shrink-0"
+                                    aria-label="Editar pessoa"
+                                  >
+                                    <Pencil size={13} strokeWidth={2.5} />
+                                  </button>
+                                </div>
+                              );
+                            })()}
+                            {/* Celular: cartão colorido do carrossel */}
                             <div
                               onClick={() => setSelectedPersonId(person.id)}
                               role="button"
                               tabIndex={0}
-                              className="rounded-[1.5rem] h-[230px] lg:h-auto lg:aspect-square p-4 relative overflow-hidden flex flex-col shadow-bubbly group cursor-pointer active:scale-[0.98] transition-transform"
+                              className="lg:hidden rounded-[1.5rem] h-[230px] p-4 relative overflow-hidden flex flex-col shadow-bubbly group cursor-pointer active:scale-[0.98] transition-transform"
                               style={{ backgroundColor: getPersonColor(person) }}
                             >
                               <svg className="absolute -right-4 -bottom-6 w-32 h-16 opacity-20" viewBox="0 0 160 60" fill="none">
                                 <path d="M0 30 Q 20 10 40 30 T 80 30 T 120 30 T 160 30" stroke="white" strokeWidth="6" strokeLinecap="round" />
                               </svg>
-                              <div className="flex items-center justify-between relative z-10 gap-2 lg:absolute lg:top-2.5 lg:right-2.5 lg:z-20">
+                              <div className="flex items-center justify-between relative z-10 gap-2">
                                 <button
                                   type="button"
                                   onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
-                                  className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-white shrink-0 lg:bg-black/20 lg:opacity-80 lg:hover:opacity-100 lg:hover:bg-black/30 transition-all"
+                                  className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-white shrink-0 transition-all"
                                   aria-label="Editar pessoa"
                                 >
                                   <Pencil size={14} strokeWidth={2.5} />
                                 </button>
                               </div>
-                              <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 lg:gap-1.5 min-h-0 w-full min-w-0 text-center">
-                                <div className="w-20 h-20 lg:w-14 lg:h-14 rounded-full bg-white/20 flex items-center justify-center text-white font-medium text-2xl lg:text-xl shrink-0 overflow-hidden">
-                                  {person.image ? (
-                                    <img src={person.image} alt="" className="w-full h-full object-cover" />
-                                  ) : (
-                                    person.name.charAt(0).toUpperCase()
-                                  )}
-                                </div>
-                                <span className="text-white font-medium text-sm lg:text-base drop-shadow-sm line-clamp-2 text-center leading-tight break-words max-w-full">{person.name}</span>
+                              <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 min-h-0 w-full min-w-0 text-center">
+                                <PersonAvatar image={person.image} className="w-20 h-20 rounded-full" bgClassName="bg-white/20" silhouetteClassName="text-white/85" />
+                                <span className="text-white font-medium text-sm drop-shadow-sm line-clamp-2 text-center leading-tight break-words max-w-full">{person.name}</span>
                               </div>
-                              <div className="relative z-10 flex justify-center lg:hidden">
+                              <div className="relative z-10 flex justify-center">
                                 <span className="px-3 py-1 rounded-full bg-white/25 text-white text-sm font-medium tabular-nums">
                                   {monthCharges.balance < 0 ? '-' : ''}R$ {Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
@@ -8087,9 +8329,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => { handleCancelEditPerson(); setShowPersonForm(true); }}
-                          className="w-full h-[230px] lg:h-auto lg:aspect-square rounded-[1.5rem] border-2 border-dashed border-slate-200 dark:border-[#423D78] flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-[#9D99BC] hover:border-primary hover:text-primary transition-all"
+                          className="w-full h-[230px] lg:h-14 rounded-[1.5rem] lg:rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#423D78] flex flex-col lg:flex-row items-center justify-center gap-2 text-slate-400 dark:text-[#9D99BC] hover:border-primary hover:text-primary transition-all"
                         >
-                          <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-[#312D62] flex items-center justify-center">
+                          <div className="w-11 h-11 lg:w-8 lg:h-8 rounded-full bg-slate-100 dark:bg-[#312D62] flex items-center justify-center">
                             <Plus size={20} strokeWidth={2.5} />
                           </div>
                           <span className="text-sm font-medium">Adicionar pessoa</span>
@@ -8181,36 +8423,42 @@ export default function App() {
                             };
                             return (
                               <div className="space-y-5">
-                                <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:gap-x-8 lg:gap-y-3 lg:p-4 lg:px-6">
-                                  <div className="space-y-3 lg:space-y-1 lg:flex-1 lg:min-w-[230px]">
-                                  <div className="flex items-center justify-between gap-3 lg:justify-start">
-                                    <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest">
-                                      Saldo de {format(selectedChargeDate, "MMMM", { locale: ptBR })}
-                                    </p>
-                                    <span className={cn(
-                                      "flex items-center gap-1.5 text-[11px] font-medium pl-2.5 pr-3 py-1.5 rounded-full shrink-0",
-                                      charges.balance === 0
-                                        ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                        : "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                                    )}>
-                                      <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", charges.balance === 0 ? "bg-emerald-500" : "bg-amber-500")} />
-                                      {charges.balance === 0 ? (hasAny ? 'Quites' : 'Sem lançamentos') : 'Em aberto'}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <p className={cn(
-                                      "text-3xl lg:text-2xl font-heading font-medium tracking-tighter",
-                                      charges.balance > 0 ? "text-emerald-500" : charges.balance < 0 ? "text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]"
-                                    )}>
-                                      {brl(Math.abs(charges.balance))}
-                                    </p>
-                                    <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5">
-                                      {charges.balance > 0 ? `${firstName} te deve` : charges.balance < 0 ? `Você deve a ${firstName}` : `Você e ${firstName} estão quites`}
-                                    </p>
-                                  </div>
+                                <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:rounded-2xl lg:py-3 lg:px-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
+                                  <div className="space-y-3 lg:space-y-0.5 lg:min-w-0">
+                                    <div className="flex items-center justify-between gap-3 lg:justify-start lg:gap-2.5">
+                                      <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest">
+                                        Saldo de {format(selectedChargeDate, "MMMM", { locale: ptBR })}
+                                      </p>
+                                      <span className={cn(
+                                        "flex items-center gap-1.5 text-[11px] font-medium pl-2.5 pr-3 py-1.5 lg:py-0.5 rounded-full shrink-0",
+                                        charges.balance === 0
+                                          ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                          : "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                      )}>
+                                        <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", charges.balance === 0 ? "bg-emerald-500" : "bg-amber-500")} />
+                                        {charges.balance === 0 ? (hasAny ? 'Quites' : 'Sem lançamentos') : 'Em aberto'}
+                                      </span>
+                                    </div>
+                                    <div className="lg:flex lg:items-baseline lg:gap-2.5 lg:flex-wrap">
+                                      <p className={cn(
+                                        "text-3xl lg:text-2xl font-heading font-medium tracking-tighter",
+                                        charges.balance > 0 ? "text-emerald-500" : charges.balance < 0 ? "text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]"
+                                      )}>
+                                        {brl(Math.abs(charges.balance))}
+                                      </p>
+                                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5 lg:mt-0">
+                                        {charges.balance > 0 ? `${firstName} te deve` : charges.balance < 0 ? `Você deve a ${firstName}` : `Você e ${firstName} estão quites`}
+                                      </p>
+                                    </div>
+                                    {charges.pendingTotal > 0 && charges.payablePendingTotal > 0 && (
+                                      <p className="hidden lg:flex flex-wrap items-center gap-x-3 text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] pt-0.5">
+                                        {charges.pendingTotal > 0 && <span>{firstName} te deve <strong className="font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">{brl(charges.pendingTotal)}</strong></span>}
+                                        {charges.payablePendingTotal > 0 && <span>Você deve <strong className="font-medium text-rose-500 dark:text-rose-400 tabular-nums">{brl(charges.payablePendingTotal)}</strong></span>}
+                                      </p>
+                                    )}
                                   </div>
                                   {(charges.pendingTotal > 0 || charges.payablePendingTotal > 0) && (
-                                    <div className="grid grid-cols-2 gap-2 pt-1 lg:pt-0 lg:flex-1 lg:min-w-[260px]">
+                                    <div className="grid grid-cols-2 gap-2 pt-1 lg:hidden">
                                       <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2">
                                         <p className="text-[10px] text-emerald-600/70 dark:text-emerald-400/70">{firstName} te deve</p>
                                         <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{brl(charges.pendingTotal)}</p>
@@ -8222,17 +8470,17 @@ export default function App() {
                                     </div>
                                   )}
                                   {hasAny && (
-                                    <div className="flex gap-2 pt-1 lg:pt-0 lg:w-[320px] lg:shrink-0">
+                                    <div className="flex gap-2 pt-1 lg:pt-0 lg:shrink-0">
                                       <button
                                         onClick={() => shareChargeOnWhatsApp(activePerson, charges)}
-                                        className="flex-1 h-11 rounded-full bg-primary text-white font-medium text-sm active:scale-95 transition-all"
+                                        className="flex-1 h-11 lg:h-9 lg:flex-none lg:px-4 rounded-full bg-primary text-white font-medium text-sm lg:text-[13px] active:scale-95 transition-all whitespace-nowrap"
                                       >
                                         {charges.balance > 0 ? 'Cobrar no WhatsApp' : 'Enviar resumo'}
                                       </button>
                                       {hasPending && (
                                         <button
                                           onClick={() => setSettleConfirm({ person: activePerson, month: selectedChargeDate, charges })}
-                                          className="flex-1 h-11 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-sm active:scale-95 transition-all"
+                                          className="flex-1 h-11 lg:h-9 lg:flex-none lg:px-4 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-sm lg:text-[13px] active:scale-95 transition-all whitespace-nowrap"
                                         >
                                           Quitar mês
                                         </button>
@@ -8318,7 +8566,7 @@ export default function App() {
                   <div className="grid grid-cols-1 gap-3">
                     {people.map(p => (
                       <div key={p.id} className="flex items-center gap-4 p-4 bg-white dark:bg-[#211E4A] rounded-2xl border border-slate-50 dark:border-[#312D62] shadow-soft group hover:bg-slate-50 dark:hover:bg-[#2A2755] transition-colors">
-                        <img src={p.image} alt="" className="w-12 h-12 rounded-2xl object-cover shadow-sm transition-transform group-hover:scale-105" />
+                        <PersonAvatar image={p.image} className="w-12 h-12 rounded-2xl shadow-sm transition-transform group-hover:scale-105" />
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-slate-800 dark:text-[#EDE9E3] text-sm truncate flex items-center gap-1.5">
                             {p.name}
@@ -8405,7 +8653,7 @@ export default function App() {
                         className="flex-1 min-w-0 text-left flex items-center gap-3"
                       >
                         <div className="w-11 h-11 rounded-full overflow-hidden shrink-0">
-                          <img src={p.image || `https://picsum.photos/seed/${p.name}/200/200`} alt={p.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                          <PersonAvatar image={p.image} alt={p.name} className="w-full h-full" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-800 dark:text-[#EDEAF9] truncate tracking-tight flex items-center gap-1.5">
@@ -8444,14 +8692,16 @@ export default function App() {
                 })}
               </div>
             ) : (() => {
-              const p = people.find(p => p.id === selectedPersonId)!;
+              const p = people.find(p => p.id === selectedPersonId);
+              // Pessoa selecionada que não existe mais (ex.: guardada no aparelho por outra conta).
+              if (!p) return null;
               const charges = getPersonMonthlyCharges(p.id, currentDate);
 
               return (
                 <div className="space-y-6 max-w-2xl mx-auto">
                   <div className="flex items-center gap-5 bg-card p-6 rounded-[2rem] shadow-soft">
                     <div className="w-16 h-16 rounded-full overflow-hidden shrink-0">
-                      <img src={p.image} alt="" className="w-full h-full object-cover" />
+                      <PersonAvatar image={p.image} className="w-full h-full" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Total do mês</p>
@@ -8813,11 +9063,13 @@ function BatchEntryDialog({
   const [rows, setRows] = useState<BatchRow[]>(() => Array.from({ length: ROWS }, () => blank()));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [invalid, setInvalid] = useState<Record<number, BatchField[]>>({});
+  const fileRef = React.useRef<HTMLInputElement>(null);
   const tableRef = React.useRef<HTMLTableElement>(null);
 
   useEffect(() => {
-    if (open) { setRows(Array.from({ length: ROWS }, () => blank())); setError(''); setInvalid({}); }
+    if (open) { setRows(Array.from({ length: ROWS }, () => blank())); setError(''); setNotice(''); setInvalid({}); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -8846,6 +9098,15 @@ function BatchEntryDialog({
     return isNaN(n) ? 0 : Math.abs(n);
   };
   const brl = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Máscara ao digitar: os dígitos entram pelos centavos e "." e "," aparecem sozinhos
+  // (1 → 0,01 · 1250 → 12,50 · 123456 → 1.234,56). Se houver uma conta (+ − × ÷), deixa como está.
+  const maskAmount = (raw: string) => {
+    if (/[+*/×÷()]|\d\s*-/.test(raw)) return raw;
+    const digits = raw.replace(/\D/g, '').replace(/^0+/, '').slice(0, 12);
+    if (!digits) return '';
+    const padded = digits.padStart(3, '0');
+    return `${padded.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${padded.slice(-2)}`;
+  };
 
   // Colar linhas de uma planilha: Descrição ⇥ Valor ⇥ Data ⇥ Categoria.
   const handlePaste = (i: number, e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -8864,6 +9125,89 @@ function BatchEntryDialog({
       });
       return next;
     });
+  };
+
+  // Modelo em CSV (separador ";" e BOM, para abrir certo no Excel em português) e importação.
+  const CSV_HEADER = ['Tipo', 'Descrição', 'Valor', 'Data', 'Categoria', 'Cartão', 'Pago'];
+  const downloadTemplate = () => {
+    const cat = categories[0]?.name ?? 'Alimentação';
+    const card = cards[0]?.name ?? '';
+    const sample = [
+      ['Despesa', 'Mercado', '152,30', format(new Date(), 'dd/MM/yyyy'), cat, '', 'Sim'],
+      ['Despesa', 'Compra no cartão', '89,90', format(new Date(), 'dd/MM/yyyy'), cat, card, 'Não'],
+      ['Receita', 'Salário', '3500,00', format(new Date(), 'dd/MM/yyyy'), '', '', 'Sim']
+    ];
+    const csv = Papa.unparse([CSV_HEADER, ...sample], { delimiter: ';', newline: '\r\n' });
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'modelo-lancamentos-em-lote.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const importCsv = async (file: File) => {
+    setError(''); setNotice('');
+    try {
+      const buf = await file.arrayBuffer();
+      let text: string;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+      catch { text = new TextDecoder('windows-1252').decode(buf); } // CSV salvo pelo Excel antigo
+      text = text.replace(/^\uFEFF/, '');
+      const parsed = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' });
+      let data = parsed.data.filter(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''));
+      if (data.length === 0) { setError('O arquivo está vazio.'); return; }
+      const keyOf = (h: string) => {
+        const n = normalizeCategoryText(h);
+        if (n.startsWith('tipo')) return 'type';
+        if (n.startsWith('desc')) return 'description';
+        if (n.startsWith('valor')) return 'amount';
+        if (n.startsWith('data')) return 'date';
+        if (n.startsWith('categ')) return 'category';
+        if (n.startsWith('cart')) return 'card';
+        if (n.startsWith('pag')) return 'paid';
+        return '';
+      };
+      let order = ['type', 'description', 'amount', 'date', 'category', 'card', 'paid'];
+      const headerKeys = data[0].map(h => keyOf(String(h ?? '')));
+      if (headerKeys.filter(Boolean).length >= 2) { order = headerKeys; data = data.slice(1); }
+      const imported: BatchRow[] = [];
+      for (const line of data) {
+        const get = (k: string) => String(line[order.indexOf(k)] ?? '').trim();
+        const description = get('description');
+        const amountRaw = get('amount');
+        if (!description && !amountRaw) continue;
+        const t = normalizeCategoryText(get('type'));
+        const type: 'expense' | 'income' = t.startsWith('rec') || t.startsWith('ent') || t === 'income' ? 'income' : 'expense';
+        const value = parseAmount(amountRaw);
+        const cat = categories.find(c => normalizeCategoryText(c.name) === normalizeCategoryText(get('category')));
+        const card = cards.find(c => normalizeCategoryText(c.name) === normalizeCategoryText(get('card')));
+        const paidRaw = normalizeCategoryText(get('paid'));
+        const paid = !['nao', 'n', '0', 'false', 'pendente', 'a pagar'].includes(paidRaw);
+        imported.push({
+          type,
+          description,
+          amount: value > 0 ? brl(value) : amountRaw,
+          date: parseDate(get('date')),
+          category: cat?.name ?? '',
+          cardId: type === 'expense' && card ? card.id : '',
+          paid
+        });
+      }
+      if (imported.length === 0) { setError('Nenhuma linha preenchida foi encontrada. Use o modelo (Descrição e Valor são obrigatórios).'); return; }
+      setInvalid({});
+      setRows(prev => {
+        const merged = [...prev.filter(isFilled), ...imported];
+        while (merged.length < ROWS) merged.push(blank(merged[merged.length - 1]));
+        return merged;
+      });
+      setNotice(`${imported.length} ${imported.length === 1 ? 'linha importada' : 'linhas importadas'} de "${file.name}". Confira e clique em Salvar.`);
+    } catch {
+      setError('Não foi possível ler esse arquivo. Salve-o como CSV e tente de novo.');
+    }
   };
 
   // Enter desce para a mesma coluna da linha seguinte (como numa planilha).
@@ -8927,7 +9271,8 @@ function BatchEntryDialog({
     if (ok) onOpenChange(false);
   };
 
-  const cell = "w-full h-9 bg-transparent px-2.5 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none rounded-md border border-transparent hover:border-slate-200 dark:hover:border-white/10 focus:border-primary focus:bg-white dark:focus:bg-[#17153A] focus:ring-2 focus:ring-primary/15 placeholder:text-slate-300 dark:placeholder:text-[#6A6594]";
+  const cell = "w-full h-9 bg-transparent px-2.5 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none rounded border border-transparent hover:border-slate-200 dark:hover:border-white/10 focus:border-primary focus:bg-white dark:focus:bg-[#17153A] focus:ring-2 focus:ring-primary/15 placeholder:text-slate-300 dark:placeholder:text-[#6A6594]";
+  const cellBox = cell.replace(/focus:/g, 'focus-within:') + " flex items-center";
   const bad = (i: number, f: BatchField) => invalid[i]?.includes(f) ? "border-rose-400 bg-rose-50/60 dark:bg-rose-500/10" : "";
   const th = "px-1.5 py-2.5 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] bg-slate-50 dark:bg-[#2A2755] sticky top-0 z-10";
   const bulk = "h-8 rounded-lg bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 px-2 text-xs font-normal text-slate-600 dark:text-[#C5C1E5] outline-none focus:border-primary";
@@ -8938,19 +9283,25 @@ function BatchEntryDialog({
           <DialogHeader>
             <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Lançar em lote</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              Preencha como uma planilha e salve tudo de uma vez. <kbd className="font-sans">Enter</kbd> desce para a próxima linha; cole linhas de uma planilha (descrição, valor, data, categoria) na coluna Descrição.
+              Preencha como uma planilha e salve tudo de uma vez. <kbd className="font-sans">Enter</kbd> desce para a próxima linha; cole linhas de uma planilha (descrição, valor, data, categoria) na coluna Descrição ou suba um CSV.
             </DialogDescription>
           </DialogHeader>
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={downloadTemplate} className="h-8 px-3 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary flex items-center gap-1.5">
+              <FileDown size={14} /> Baixar modelo (CSV)
+            </button>
+            <button type="button" onClick={() => fileRef.current?.click()} className="h-8 px-3 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary flex items-center gap-1.5">
+              <Upload size={14} /> Subir planilha preenchida
+            </button>
+            <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importCsv(f); }} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="text-[11px] font-medium text-slate-400 dark:text-[#9D99BC]">Aplicar a todas as linhas:</span>
             <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Data
-              <input className={cn(bulk, "w-28")} placeholder="dd/mm/aaaa" onBlur={(e) => { const d = parseDate(e.target.value); if (d) { applyAll({ date: d }); e.target.value = ''; } }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+              <input className={cn(bulk, "w-28")} placeholder="dd/mm/aaaa" inputMode="numeric" onChange={(e) => { const dg = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = dg.length > 4 ? `${dg.slice(0, 2)}/${dg.slice(2, 4)}/${dg.slice(4)}` : dg.length > 2 ? `${dg.slice(0, 2)}/${dg.slice(2)}` : dg; }} onBlur={(e) => { const d = parseDate(e.target.value); if (d) { applyAll({ date: d }); e.target.value = ''; } }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
             </label>
             <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Categoria
-              <select className={cn(bulk, "w-40")} value="" onChange={(e) => e.target.value && applyAll({ category: e.target.value })}>
-                <option value="">Escolher…</option>
-                {categories.map(c => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
-              </select>
+<div className="w-40"><CategoryCombobox className={cn(bulk, "w-full")} value="" categories={categories} emptyLabel="Buscar…" onChange={(name) => name && applyAll({ category: name })} /></div>
             </label>
             <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Cartão
               <select className={cn(bulk, "w-36")} value="" onChange={(e) => { if (e.target.value === '__none') applyAll({ cardId: '' }); else if (e.target.value) setRows(prev => prev.map(r => r.type === 'expense' ? { ...r, cardId: e.target.value } : r)); }}>
@@ -8962,18 +9313,18 @@ function BatchEntryDialog({
           </div>
         </div>
         <div className="flex-1 min-h-0 overflow-auto px-7">
-          <table ref={tableRef} className="w-full text-left border-separate border-spacing-0 bg-white dark:bg-[#211E4A] rounded-xl shadow-soft">
+          <table ref={tableRef} className="w-full text-left border-separate border-spacing-0 bg-white dark:bg-[#211E4A] rounded-md shadow-soft">
             <thead>
               <tr>
-                <th className={cn(th, "w-9 text-center rounded-tl-xl")}>#</th>
+                <th className={cn(th, "w-9 text-center rounded-tl-md")}>#</th>
                 <th className={cn(th, "w-[128px]")}>TIPO</th>
                 <th className={th}>DESCRIÇÃO</th>
                 <th className={cn(th, "w-[120px]")}>VALOR (R$)</th>
-                <th className={cn(th, "w-[124px]")}>DATA</th>
-                <th className={cn(th, "w-[180px]")}>CATEGORIA</th>
+                <th className={cn(th, "w-[142px]")}>DATA</th>
+                <th className={cn(th, "w-[190px]")}>CATEGORIA</th>
                 <th className={cn(th, "w-[150px]")}>CARTÃO</th>
                 <th className={cn(th, "w-[88px] text-center")}>PAGO</th>
-                <th className={cn(th, "w-9 rounded-tr-xl")} />
+                <th className={cn(th, "w-9 rounded-tr-md")} />
               </tr>
             </thead>
             <tbody>
@@ -9012,7 +9363,11 @@ function BatchEntryDialog({
                         inputMode="decimal"
                         value={r.amount}
                         placeholder="0,00"
-                        onChange={(e) => update(i, { amount: e.target.value })}
+                        onChange={(e) => update(i, { amount: maskAmount(e.target.value) })}
+                        onPaste={(e) => {
+                          const t = e.clipboardData.getData('text').trim();
+                          if (/^[\d.,\s]+$/.test(t)) { e.preventDefault(); const v = parseAmount(t); if (v > 0) update(i, { amount: brl(v) }); }
+                        }}
                         onBlur={() => { const v = parseAmount(r.amount); if (v > 0) update(i, { amount: brl(v) }); }}
                         onKeyDown={(e) => {
                           if (e.key === '=') {
@@ -9026,21 +9381,24 @@ function BatchEntryDialog({
                       />
                     </td>
                     <td className="px-1.5 py-1">
-                      <input
-                        data-cell={`${i}:date`}
-                        className={cn(cell, bad(i, 'date'))}
-                        value={/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? format(parseISO(r.date), 'dd/MM/yyyy') : r.date}
-                        placeholder="dd/mm/aaaa"
-                        onChange={(e) => update(i, { date: e.target.value })}
-                        onBlur={() => { const d = parseDate(r.date); if (d) update(i, { date: d }); }}
+                      <SegmentedDateInput
+                        dataCell={`${i}:date`}
+                        value={r.date}
+                        onChange={(d) => update(i, { date: d })}
                         onKeyDown={(e) => onCellEnter(e, i, 'date')}
+                        className={cn(cellBox, bad(i, 'date'))}
+                        inputClassName="bg-transparent outline-none text-sm font-normal text-slate-700 dark:text-[#EDEAF9]"
                       />
                     </td>
                     <td className="px-1.5 py-1">
-                      <select data-cell={`${i}:category`} className={cell} value={r.category} onChange={(e) => update(i, { category: e.target.value })}>
-                        <option value="">Outras</option>
-                        {categories.map(c => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
-                      </select>
+                      <CategoryCombobox
+                        dataCell={`${i}:category`}
+                        className={cell}
+                        value={r.category}
+                        categories={categories}
+                        onChange={(name) => update(i, { category: name })}
+                        onKeyDown={(e) => onCellEnter(e, i, 'category')}
+                      />
                     </td>
                     <td className="px-1.5 py-1">
                       <select data-cell={`${i}:card`} className={cn(cell, r.type === 'income' && "opacity-40")} value={r.cardId} disabled={r.type === 'income'} onChange={(e) => update(i, { cardId: e.target.value })}>
@@ -9067,6 +9425,8 @@ function BatchEntryDialog({
           <div className="min-w-0 text-xs font-normal">
             {error ? (
               <p className="text-rose-500">{error}</p>
+            ) : notice ? (
+              <p className="text-emerald-600 dark:text-emerald-400">{notice}</p>
             ) : (
               <p className="text-slate-400 dark:text-[#9D99BC] flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span><strong className="font-medium text-slate-600 dark:text-[#C5C1E5]">{filled.length}</strong> {filled.length === 1 ? 'linha' : 'linhas'}</span>
@@ -9088,11 +9448,13 @@ function BatchEntryDialog({
   );
 }
 
-function NavItem({ active, onClick, icon, label, collapsed = false }: { active: boolean, onClick: () => void, icon: React.ReactNode, label: string, collapsed?: boolean }) {
+function NavItem({ active, onClick, icon, label, collapsed = false, shortcut }: { active: boolean, onClick: () => void, icon: React.ReactNode, label: string, collapsed?: boolean, shortcut?: string }) {
+  const hint = shortcut ? `${label} (${shortcut})` : label;
   return (
     <button
       onClick={onClick}
-      title={collapsed ? label : undefined}
+      title={shortcut || collapsed ? hint : undefined}
+      aria-current={active ? 'page' : undefined}
       className={cn(
         "relative w-full flex items-center gap-3 h-11 rounded-xl text-sm transition-colors",
         collapsed ? "justify-center" : "px-3.5",
@@ -9101,9 +9463,13 @@ function NavItem({ active, onClick, icon, label, collapsed = false }: { active: 
           : "text-slate-500 dark:text-[#A8A4CC] font-normal hover:bg-slate-100 dark:hover:bg-[#2A2755] hover:text-slate-700 dark:hover:text-[#EDEAF9]"
       )}
     >
-      {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-primary" />}
+      {/* Marcador: pílula pequena dentro do item (some e aparece suavemente). */}
+      <span className={cn("pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 w-1 rounded-full bg-primary transition-all duration-200", active ? "h-5 opacity-100" : "h-2 opacity-0")} />
       <span className="shrink-0 flex items-center justify-center">{icon}</span>
-      {!collapsed && <span className="tracking-tight">{label}</span>}
+      {!collapsed && <span className="flex-1 text-left tracking-tight">{label}</span>}
+      {!collapsed && shortcut && (
+        <kbd className={cn("text-[10px] font-normal rounded px-1.5 py-0.5 border whitespace-nowrap shrink-0", active ? "border-primary/25 text-primary/70" : "border-slate-200/70 dark:border-white/10 text-slate-400 dark:text-[#7E7AAA]")}>{shortcut}</kbd>
+      )}
     </button>
   );
 }
@@ -9311,11 +9677,7 @@ function TransactionItem({
                   <span className="text-[11px] leading-none">🤝</span>
                   <span className="flex -space-x-1.5">
                     {sharedWith.slice(0, 3).map((p, i) => (
-                      p.image ? (
-                        <img key={i} src={p.image} alt="" className="w-4 h-4 rounded-full object-cover ring-1 ring-white dark:ring-[#211E4A]" referrerPolicy="no-referrer" />
-                      ) : (
-                        <span key={i} className="w-4 h-4 rounded-full bg-primary/20 text-primary text-[9px] font-medium flex items-center justify-center ring-1 ring-white dark:ring-[#211E4A]">{p.name.charAt(0).toUpperCase()}</span>
-                      )
+                      <PersonAvatar key={i} image={p.image} className="w-4 h-4 rounded-full ring-1 ring-white dark:ring-[#211E4A]" />
                     ))}
                   </span>
                 </span>
@@ -9359,9 +9721,9 @@ function TransactionItem({
         <div className="flex items-center gap-3 shrink-0">
           <p className={cn(
             "font-heading font-medium tracking-tighter whitespace-nowrap text-base",
-            transaction.type === 'income' ? "text-emerald-500" : "text-rose-400"
+            transaction.type === 'income' || isCardRefund(transaction) ? "text-emerald-500" : "text-rose-400"
           )}>
-            R$ {transaction.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {isCardRefund(transaction) ? '−' : ''}R$ {transaction.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
           {isDesktop && canConfirm && (asking ? (
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
