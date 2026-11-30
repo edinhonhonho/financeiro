@@ -55,6 +55,8 @@ export interface Person {
   phone?: string;
   image?: string;
   visible?: boolean;
+  // Pessoa temporária: só tem nome, não existe no cadastro e aparece em Pessoas apenas nos meses com valores.
+  temporary?: boolean;
   linkedUserId?: string | null;
   color?: string | null;
 }

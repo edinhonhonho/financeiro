@@ -118,7 +118,7 @@ export function CategoryCombobox({
             <PopoverPrimitive.Popup
               initialFocus={false}
               finalFocus={false}
-              className="w-[220px] max-h-56 overflow-hidden rounded-xl bg-white dark:bg-[#211E4A] shadow-deep ring-1 ring-black/5 dark:ring-white/10 outline-hidden"
+              className="w-[220px] max-h-56 overflow-hidden rounded-xl bg-white dark:bg-[#312E68] shadow-deep ring-1 ring-black/5 dark:ring-white/[0.15] outline-hidden"
               onMouseDown={(e) => e.preventDefault()}
             >
               <div ref={listRef} className="max-h-56 overflow-y-auto p-1">

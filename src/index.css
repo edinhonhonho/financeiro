@@ -167,7 +167,7 @@ body {
   background-attachment: fixed, fixed;
 }
 .dark body {
-  background-color: #17153A;
+  background-color: #252257;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
   background-repeat: repeat;
@@ -211,24 +211,24 @@ body {
 .dark {
     /* Azul-marinho profundo — quase sólido, sem o
        degrade lavanda do modo claro. */
-    --background: #17153A;
+    --background: #252257;
     --foreground: #F2F1FC;
-    --card: #211E4A;
+    --card: #312E68;
     --card-foreground: #F2F1FC;
-    --popover: #26235A;
+    --popover: #37346F;
     --popover-foreground: #F2F1FC;
     --primary: #8A7FF5; /* Mesmo roxo do claro, pra manter a marca coesa */
     --primary-foreground: #FFFFFF;
     --secondary: #ECE9FB; /* A referência mantém essa pílula clara mesmo no escuro */
     --secondary-foreground: #322C5C;
-    --muted: #2A2755;
-    --muted-foreground: #9D99BC;
-    --accent: #312D62;
+    --muted: #3B3874;
+    --muted-foreground: #B4B0D8;
+    --accent: #46427F;
     --accent-foreground: #C3BBFF;
     --destructive: #FF6F61;
-    --destructive-foreground: #17153A;
-    --border: #37336A;
-    --input: #37336A;
+    --destructive-foreground: #252257;
+    --border: #4C4887;
+    --input: #4C4887;
     --ring: #8A7FF5;
 }
 

@@ -11,7 +11,7 @@ export const personImageOrNull = (image?: string | null): string | null =>
 export function PersonAvatar({
   image,
   className,
-  bgClassName = 'bg-slate-300 dark:bg-[#4A4585]',
+  bgClassName = 'bg-slate-300 dark:bg-[#5B5698]',
   silhouetteClassName = 'text-white dark:text-white/70',
   alt = ''
 }: {

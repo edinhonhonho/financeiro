@@ -265,6 +265,7 @@ const parseCurrency = (value: string) => {
  * Estorno no cartão: um lançamento de cartão com a categoria reservada "Estorno".
  * Ele cai na fatura pela data, como uma compra, mas o valor é ABATIDO da fatura.
  */
+const TEMP_PREFIX = 'temp:';
 const REFUND_CATEGORY = 'Estorno';
 const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === 'card_purchase' && t.category === REFUND_CATEGORY;
 /** Valor com que o lançamento entra na fatura/gastos: negativo se for estorno. */
@@ -333,7 +334,7 @@ const CATEGORY_EMOJIS = [
 const CARD_COLOR_PRESETS = [
   '#8A7FF5', '#37D6A3', '#FDB8D7', '#FF6F61',
   '#FFC168', '#6FA8FF', '#B6ADFF', '#5FC9A8',
-  '#F797C0', '#FF9D91', '#9D99BC', '#4B4570',
+  '#F797C0', '#FF9D91', '#B4B0D8', '#4B4570',
 ];
 
 /** Cor do card da pessoa: a escolhida por ela ou, se não houver, uma derivada do id. */
@@ -392,13 +393,13 @@ function DateField({
     <Popover open={open} onOpenChange={setOpen}>
       <div
         className={cn(
-          "h-11 rounded-lg border-none bg-slate-50 dark:bg-[#2A2755] focus-within:bg-white dark:focus-within:bg-[#211E4A] font-normal text-sm px-4 flex items-center gap-2 text-left w-full transition-all",
+          "h-11 rounded-lg border-none bg-slate-50 dark:bg-[#3B3874] focus-within:bg-white dark:focus-within:bg-[#312E68] font-normal text-sm px-4 flex items-center gap-2 text-left w-full transition-all",
           className
         )}
       >
         <PopoverTrigger render={
           <button type="button" className="shrink-0 flex items-center" aria-label="Abrir calendário">
-            <CalendarIcon size={15} className="text-slate-400 dark:text-[#9D99BC]" />
+            <CalendarIcon size={15} className="text-slate-400 dark:text-[#B4B0D8]" />
           </button>
         } />
         <input
@@ -408,10 +409,10 @@ function DateField({
           placeholder="dd/mm/aaaa"
           onChange={(e) => handleType(e.target.value)}
           onBlur={() => setText(formatted)}
-          className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-[#9D99BC] placeholder:font-medium"
+          className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-[#B4B0D8] placeholder:font-medium"
         />
       </div>
-      <PopoverContent className="w-auto p-2 rounded-2xl border-none shadow-deep bg-white dark:bg-[#211E4A] z-[80]">
+      <PopoverContent className="w-auto p-2 rounded-2xl border-none shadow-deep bg-white dark:bg-[#312E68] z-[80]">
         <Calendar
           mode="single"
           selected={selected}
@@ -528,13 +529,13 @@ function AmountCalculator({
   const keyClass = (k: string, big: boolean) => cn(
     "font-medium active:scale-95 transition-all",
     big ? "h-14 text-xl rounded-[12px]" : "h-10 text-base rounded-[8px]",
-    /[÷×−+]/.test(k) ? "bg-primary/10 text-primary" : /[(),]/.test(k) ? "bg-slate-100 dark:bg-[#2A2755] text-slate-600 dark:text-[#C5C1E5]" : "bg-white dark:bg-[#211E4A] text-slate-700 dark:text-[#EDEAF9] shadow-sm"
+    /[÷×−+]/.test(k) ? "bg-primary/10 text-primary" : /[(),]/.test(k) ? "bg-slate-100 dark:bg-[#3B3874] text-slate-600 dark:text-[#D8D5F2]" : "bg-white dark:bg-[#312E68] text-slate-700 dark:text-[#EDEAF9] shadow-sm"
   );
 
   const body = (big: boolean) => (
     <div className={cn("flex flex-col gap-3", big && "flex-1 min-h-0")}>
-      <div className={cn("bg-white dark:bg-[#211E4A] px-4 py-3 shadow-sm", big ? "rounded-[10px]" : "rounded-[8px]")}>
-        <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Conta</p>
+      <div className={cn("bg-white dark:bg-[#312E68] px-4 py-3 shadow-sm", big ? "rounded-[10px]" : "rounded-[8px]")}>
+        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Conta</p>
         <input
           autoFocus={!big}
           value={expr}
@@ -544,17 +545,17 @@ function AmountCalculator({
             else if (e.key === 'Escape') { e.stopPropagation(); onOpenChange(false); }
           }}
           placeholder="120 + 35,90 × 2"
-          className={cn("w-full bg-transparent outline-none text-right font-medium text-slate-700 dark:text-[#EDEAF9] placeholder:text-slate-300 dark:placeholder:text-[#6A6594]", big ? "text-2xl" : "text-lg")}
+          className={cn("w-full bg-transparent outline-none text-right font-medium text-slate-700 dark:text-[#EDEAF9] placeholder:text-slate-300 dark:placeholder:text-[#8985B8]", big ? "text-2xl" : "text-lg")}
           inputMode={big ? 'none' : 'decimal'}
           readOnly={big}
           aria-label="Conta"
         />
-        <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-slate-100 dark:border-white/10 pt-2">
-          <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Resultado</p>
+        <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-slate-100 dark:border-white/[0.15] pt-2">
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Resultado</p>
           {result === null && expr.trim() ? (
-            <p className="text-[11px] font-normal text-slate-300 dark:text-[#6A6594]">incompleta</p>
+            <p className="text-[11px] font-normal text-slate-300 dark:text-[#8985B8]">incompleta</p>
           ) : (
-            <p className={cn("font-heading font-medium tracking-tight tabular-nums", big ? "text-4xl" : "text-2xl", result === null ? "text-slate-300 dark:text-[#6A6594]" : "text-slate-800 dark:text-[#EDE9E3]")}>
+            <p className={cn("font-heading font-medium tracking-tight tabular-nums", big ? "text-4xl" : "text-2xl", result === null ? "text-slate-300 dark:text-[#8985B8]" : "text-slate-800 dark:text-[#EDE9E3]")}>
               {result === null ? 'R$ 0,00' : `R$ ${brl(result)}`}
             </p>
           )}
@@ -573,13 +574,13 @@ function AmountCalculator({
         <button type="button" onClick={() => append('+')} className={keyClass('+', big)}>+</button>
         <button type="button" onClick={() => append('0')} className={cn(keyClass('0', big), "col-span-2")}>0</button>
         <button type="button" onClick={() => append(',')} className={keyClass(',', big)}>,</button>
-        <button type="button" onClick={() => setExpr(prev => prev.slice(0, -1))} className={cn("bg-white dark:bg-[#211E4A] text-slate-500 dark:text-[#C5C1E5] shadow-sm flex items-center justify-center active:scale-95 transition-all", big ? "h-14 rounded-[12px]" : "h-10 rounded-[8px]")} aria-label="Apagar último caractere" title="Apagar">
+        <button type="button" onClick={() => setExpr(prev => prev.slice(0, -1))} className={cn("bg-white dark:bg-[#312E68] text-slate-500 dark:text-[#D8D5F2] shadow-sm flex items-center justify-center active:scale-95 transition-all", big ? "h-14 rounded-[12px]" : "h-10 rounded-[8px]")} aria-label="Apagar último caractere" title="Apagar">
           <Delete size={big ? 24 : 20} strokeWidth={2.2} />
         </button>
       </div>
       <div className="flex gap-2">
         {big && (
-          <button type="button" onClick={() => onOpenChange(false)} className="h-14 px-6 rounded-full bg-white dark:bg-[#211E4A] text-slate-600 dark:text-[#C5C1E5] shadow-sm text-base font-medium active:scale-95 transition-all">
+          <button type="button" onClick={() => onOpenChange(false)} className="h-14 px-6 rounded-full bg-white dark:bg-[#312E68] text-slate-600 dark:text-[#D8D5F2] shadow-sm text-base font-medium active:scale-95 transition-all">
             Sair
           </button>
         )}
@@ -602,7 +603,7 @@ function AmountCalculator({
       className={cn(
         triggerVariant === 'key'
           ? "h-16 w-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center active:scale-95 transition-all"
-          : "w-9 h-9 rounded-full text-slate-400 dark:text-[#9D99BC] hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-colors shrink-0",
+          : "w-9 h-9 rounded-full text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-colors shrink-0",
         triggerClassName
       )}
       aria-label="Calculadora"
@@ -618,7 +619,7 @@ function AmountCalculator({
       <>
         {trigger}
         <Dialog open={open} onOpenChange={onOpenChange}>
-          <DialogContent showCloseButton={false} className="max-w-none sm:max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 sm:top-0 sm:bottom-0 sm:left-0 sm:right-0 sm:translate-x-0 rounded-none sm:rounded-none border-none shadow-none p-0 overflow-hidden flex flex-col bg-[#F6F4FD] dark:bg-[#17153A] z-[90]">
+          <DialogContent showCloseButton={false} className="max-w-none sm:max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 sm:top-0 sm:bottom-0 sm:left-0 sm:right-0 sm:translate-x-0 rounded-none sm:rounded-none border-none shadow-none p-0 overflow-hidden flex flex-col bg-[#F6F4FD] dark:bg-[#252257] z-[90]">
             <DialogHeader className="sr-only">
               <DialogTitle>Calculadora</DialogTitle>
               <DialogDescription>Faça uma conta e use o resultado como valor</DialogDescription>
@@ -637,7 +638,7 @@ function AmountCalculator({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger render={trigger} />
-      <PopoverContent side={side} align={align} sideOffset={8} className="w-72 p-3.5 gap-3 rounded-[1.25rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#17153A] ring-1 ring-slate-200/70 dark:ring-white/10 z-[90]">
+      <PopoverContent side={side} align={align} sideOffset={8} className="w-72 p-3.5 gap-3 rounded-[1.25rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] ring-1 ring-slate-200/70 dark:ring-white/[0.15] z-[90]">
         {body(false)}
       </PopoverContent>
     </Popover>
@@ -647,13 +648,13 @@ function AmountCalculator({
 function SortControl({ by, dir, onBy, onDir, dateLabel = 'Vencimento' }: { by: 'date' | 'amount'; dir: 'desc' | 'asc'; onBy: (v: 'date' | 'amount') => void; onDir: () => void; dateLabel?: string }) {
   return (
     <div className="flex items-center gap-1.5 shrink-0">
-      <div className="flex bg-slate-100 dark:bg-[#312D62] p-1 rounded-full shadow-inner" role="group" aria-label="Ordenar por">
+      <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner" role="group" aria-label="Ordenar por">
         {([['date', dateLabel], ['amount', 'Valor']] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => onBy(key)}
-            className={cn("px-3.5 py-2 rounded-full text-xs font-medium transition-all", by === key ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]")}
+            className={cn("px-3.5 py-2 rounded-full text-xs font-medium transition-all", by === key ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}
           >
             {label}
           </button>
@@ -662,7 +663,7 @@ function SortControl({ by, dir, onBy, onDir, dateLabel = 'Vencimento' }: { by: '
       <button
         type="button"
         onClick={onDir}
-        className="h-9 w-9 rounded-full bg-slate-100 dark:bg-[#312D62] text-primary flex items-center justify-center"
+        className="h-9 w-9 rounded-full bg-slate-100 dark:bg-[#46427F] text-primary flex items-center justify-center"
         aria-label={dir === 'desc' ? 'Ordem decrescente' : 'Ordem crescente'}
         title={by === 'date' ? (dir === 'desc' ? 'Mais recentes primeiro' : 'Mais antigos primeiro') : (dir === 'desc' ? 'Maiores primeiro' : 'Menores primeiro')}
       >
@@ -692,10 +693,10 @@ const matchesQuery = (query: string, ...fields: Array<string | number | undefine
 function SearchBar({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
   return (
     <div className={cn("relative", className)}>
-      <Search size={16} strokeWidth={2.5} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#7E7AAA]" />
+      <Search size={16} strokeWidth={2.5} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#9C98C8]" />
       <Input
         placeholder={placeholder}
-        className="h-11 rounded-full border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm pl-11 pr-11 shadow-sm"
+        className="h-11 rounded-full border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm pl-11 pr-11 shadow-sm"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -703,7 +704,7 @@ function SearchBar({ value, onChange, placeholder, className }: { value: string;
         <button
           type="button"
           onClick={() => onChange('')}
-          className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 dark:text-[#9D99BC] hover:text-slate-600 dark:hover:text-[#C5C1E5]"
+          className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-slate-600 dark:hover:text-[#D8D5F2]"
           aria-label="Limpar busca"
         >
           <X size={14} strokeWidth={2.5} />
@@ -720,7 +721,7 @@ function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: (valu
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={cn("w-12 h-7 rounded-full transition-colors relative shrink-0", checked ? "bg-primary" : "bg-slate-200 dark:bg-[#423D78]")}
+      className={cn("w-12 h-7 rounded-full transition-colors relative shrink-0", checked ? "bg-primary" : "bg-slate-200 dark:bg-[#57529A]")}
     >
       <span className={cn("absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-sm transition-transform", checked && "translate-x-5")} />
     </button>
@@ -752,10 +753,10 @@ function AccountRow({
       <div className="flex-1 min-w-0">
         <p className={cn("font-medium text-sm", danger ? "text-rose-500" : "text-slate-800 dark:text-[#EDE9E3]")}>{title}</p>
         {description && (
-          <p className={cn("text-[11px] font-normal mt-0.5 leading-relaxed", danger ? "text-rose-400/70" : "text-slate-400 dark:text-[#9D99BC]")}>{description}</p>
+          <p className={cn("text-[11px] font-normal mt-0.5 leading-relaxed", danger ? "text-rose-400/70" : "text-slate-400 dark:text-[#B4B0D8]")}>{description}</p>
         )}
       </div>
-      {right !== undefined ? right : (onClick && !disabled && <ChevronRight size={16} className="text-slate-300 dark:text-[#7E7AAA] shrink-0" />)}
+      {right !== undefined ? right : (onClick && !disabled && <ChevronRight size={16} className="text-slate-300 dark:text-[#9C98C8] shrink-0" />)}
     </>
   );
 
@@ -777,7 +778,7 @@ function AccountRow({
       disabled={disabled}
       className={cn(
         "w-full flex items-center gap-4 p-5 text-left transition-colors",
-        disabled ? "opacity-50 cursor-default" : "hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+        disabled ? "opacity-50 cursor-default" : "hover:bg-slate-50 dark:hover:bg-[#3B3874]"
       )}
     >
       {content}
@@ -785,11 +786,23 @@ function AccountRow({
   );
 }
 
+const SHORTCUTS: Array<[string, string]> = [
+  ['Alt 1', 'Resumo'],
+  ['Alt 2', 'Movimentações'],
+  ['Alt 3', 'Cartões'],
+  ['Alt 4', 'Pessoas'],
+  ['Alt L', 'Lançar em lote'],
+  ['Alt N', 'Notificações'],
+  ['Ctrl K  ou  /', 'Buscar'],
+  ['Ctrl B', 'Recolher o menu'],
+  ['Ctrl ← →', 'Mês anterior / próximo']
+];
+
 function AccountSection({ label, children, className }: { label?: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn("space-y-3", className)}>
-      {label && <p className="text-[10px] font-medium tracking-widest text-slate-400 dark:text-[#9D99BC] ml-1">{label}</p>}
-      <div className="bg-white dark:bg-[#211E4A] rounded-[2rem] shadow-soft divide-y divide-slate-100 dark:divide-[#37336A] overflow-hidden">
+      {label && <p className="text-[10px] font-medium tracking-widest text-slate-400 dark:text-[#B4B0D8] ml-1">{label}</p>}
+      <div className="bg-white dark:bg-[#312E68] rounded-[2rem] shadow-soft divide-y divide-slate-100 dark:divide-[#4C4887] overflow-hidden">
         {children}
       </div>
     </div>
@@ -812,7 +825,7 @@ export default function App() {
     // Mantém a cor da barra de status do PWA/navegador igual ao fundo do app,
     // já que o modo escuro aqui é uma preferência manual (não só do SO).
     document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
-      meta.setAttribute('content', darkMode ? '#17153A' : '#F6F4FD');
+      meta.setAttribute('content', darkMode ? '#252257' : '#F6F4FD');
     });
   }, [darkMode]);
 
@@ -863,7 +876,19 @@ export default function App() {
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [cards, setCards] = useState<Card[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
+  const [dbPeople, setPeople] = useState<Person[]>([]);
+  // Pessoa temporária: só o nome, guardado dentro dos próprios lançamentos (id "temp:Nome").
+  // Aparece em Pessoas apenas nos meses em que há algo entre vocês; não há cadastro.
+  const [draftTempPeople, setDraftTempPeople] = useState<Person[]>([]);
+  const people = useMemo<Person[]>(() => {
+    const temps = new Map<string, Person>();
+    const add = (id?: string | null) => {
+      if (id && id.startsWith(TEMP_PREFIX) && !temps.has(id)) temps.set(id, { id, name: id.slice(TEMP_PREFIX.length), image: '', visible: true, temporary: true });
+    };
+    transactions.forEach(t => { add(t.payerPayee); t.assignments?.forEach(a => add(a.personId)); });
+    draftTempPeople.forEach(pp => { if (!temps.has(pp.id)) temps.set(pp.id, pp); });
+    return [...dbPeople, ...temps.values()];
+  }, [dbPeople, transactions, draftTempPeople]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [activeTab, setActiveTab] = useState<string>(() => {
     try {
@@ -913,6 +938,13 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       // Ctrl+B recolhe/expande o menu; Ctrl+←/→ troca o mês.
       if (mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); return; }
+      // Alt+L abre o lançamento em lote; Alt+N abre/fecha as notificações.
+      if (e.altKey && !mod && !e.shiftKey && (e.code === 'KeyL' || e.code === 'KeyN')) {
+        e.preventDefault();
+        if (e.code === 'KeyL') setIsBatchOpen(true);
+        else setIsNotificationsOpen(v => !v);
+        return;
+      }
       // Alt+1…4 abre cada aba do menu (Resumo, Movimentações, Cartões, Pessoas).
       if (e.altKey && !mod && !e.shiftKey) {
         const tab = ({ Digit1: 'visao-geral', Digit2: 'despesas', Digit3: 'cartoes', Digit4: 'pessoas' } as Record<string, string>)[e.code];
@@ -968,7 +1000,7 @@ export default function App() {
   // A pessoa/cartão lembrados no aparelho podem ser de outra conta (ou já ter sido apagados):
   // com a lista carregada, descarta o que não existe mais.
   useEffect(() => {
-    if (people.length > 0 && selectedPersonId && !people.some(p => p.id === selectedPersonId)) setSelectedPersonId(null);
+    if (people.length > 0 && selectedPersonId && !selectedPersonId.startsWith(TEMP_PREFIX) && !people.some(p => p.id === selectedPersonId)) setSelectedPersonId(null);
   }, [people, selectedPersonId]);
   const [groupMode, setGroupMode] = useState<'date' | 'category' | 'person'>('date');
   const [sortMode, setSortMode] = useState<'date' | 'min' | 'max'>('date');
@@ -2347,10 +2379,16 @@ export default function App() {
       .map(p => ({ p, balance: getPersonMonthlyCharges(p.id, month).balance }))
       .sort((a, b) => (a.balance === 0 ? 1 : 0) - (b.balance === 0 ? 1 : 0) || b.balance - a.balance)
       .map(x => x.p);
-  const sortedPeople = sortPeopleByBalance(people, selectedChargeDate);
+  /** Temporária só aparece nos meses em que tem algo (a pagar ou a receber, mesmo já quitado). */
+  const isPersonShownIn = (p: Person, month: Date) => {
+    if (!p.temporary) return true;
+    const c = getPersonMonthlyCharges(p.id, month);
+    return c.items.length > 0 || c.payableItems.length > 0;
+  };
+  const sortedPeople = sortPeopleByBalance(people.filter(p => isPersonShownIn(p, selectedChargeDate)), selectedChargeDate);
 
   const personChargeHistory = useMemo(() => {
-    const activePerson = people.find(p => p.id === selectedPersonId) || people[0];
+    const activePerson = people.find(p => p.id === selectedPersonId) || sortedPeople[0];
     if (!activePerson) return [];
     // Inclui também os meses futuros (ex: despesas recorrentes do ano que vem).
     const FUTURE_MONTHS = 36;
@@ -2421,12 +2459,23 @@ export default function App() {
   const personSearchResults = useMemo(() => {
     const query = quickAssignQuery.trim();
     if (!query) {
-      const top = frequentPeople.slice(0, FREQUENT_PEOPLE_COUNT);
+      const top = frequentPeople.filter(p => !p.temporary).slice(0, FREQUENT_PEOPLE_COUNT);
       const selectedExtra = frequentPeople.filter(p => !top.some(t => t.id === p.id) && personSplits.some(s => s.personId === p.id));
       return [...top, ...selectedExtra];
     }
     return frequentPeople.filter(p => matchesQuery(query, p.name));
   }, [frequentPeople, quickAssignQuery, personSplits]);
+
+  /** Usa o texto buscado como pessoa temporária: só o nome, sem cadastro. */
+  const addTemporaryPerson = () => {
+    const name = quickAssignQuery.trim().replace(/^@+/, '').trim();
+    if (!name) return;
+    const existing = people.find(p => p.temporary && normalizeText(p.name) === normalizeText(name));
+    const person: Person = existing ?? { id: TEMP_PREFIX + name, name, image: '', visible: true, temporary: true };
+    if (!existing) setDraftTempPeople(prev => [...prev, person]);
+    if (!personSplits.some(sp => sp.personId === person.id)) togglePersonSplit(person.id);
+    setQuickAssignQuery('');
+  };
 
   /** Atribui alguém a um lançamento buscando por @usuário; se a pessoa ainda não existir, cadastra na hora. */
   const handleQuickAssignPerson = async () => {
@@ -3953,13 +4002,13 @@ export default function App() {
   }, []);
 
   const installBanner = isPhoneBrowser && !isStandalone && !installBannerHidden ? (
-    <div role="note" className="md:hidden mb-4 flex items-start gap-3 rounded-3xl bg-primary/10 dark:bg-primary/15 ring-1 ring-primary/20 pl-4 pr-2 py-3">
+    <div role="note" className="md:hidden mb-4 flex items-start gap-3 rounded-xl bg-primary/10 dark:bg-primary/15 ring-1 ring-primary/20 pl-4 pr-2 py-3">
       <div className="w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center shrink-0 mt-0.5">
         <Smartphone size={17} />
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-slate-800 dark:text-[#EDEAF9] leading-snug">Instale o app para uma experiência melhor</p>
-        <p className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC] leading-snug mt-0.5">
+        <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] leading-snug mt-0.5">
           {installPrompt
             ? 'Abre direto da tela inicial, em tela cheia, e funciona até sem internet.'
             : isIOSDevice
@@ -3972,7 +4021,7 @@ export default function App() {
           </button>
         )}
       </div>
-      <button type="button" onClick={() => setInstallBannerHidden(true)} className="w-8 h-8 rounded-full text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center shrink-0" aria-label="Fechar aviso">
+      <button type="button" onClick={() => setInstallBannerHidden(true)} className="w-8 h-8 rounded-full text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center shrink-0" aria-label="Fechar aviso">
         <X size={15} />
       </button>
     </div>
@@ -3987,7 +4036,7 @@ export default function App() {
           className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full mb-6"
         ></motion.div>
         <h2 className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Carregando seu financeiro...</h2>
-        <p className="text-slate-500 dark:text-[#A8A4CC] font-normal mt-2">Estamos preparando tudo para você.</p>
+        <p className="text-slate-500 dark:text-[#C0BCE2] font-normal mt-2">Estamos preparando tudo para você.</p>
       </div>
     );
   }
@@ -4003,35 +4052,35 @@ export default function App() {
             <h1 className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
               Defina sua nova senha
             </h1>
-            <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] mt-2">Escolha uma nova senha para entrar no Financeiro.</p>
+            <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] mt-2">Escolha uma nova senha para entrar no Financeiro.</p>
           </div>
 
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-slate-500 dark:text-[#A8A4CC] ml-4">Nova senha</Label>
+              <Label className="text-xs font-medium text-slate-500 dark:text-[#C0BCE2] ml-4">Nova senha</Label>
               <div className="relative">
                 <Input
                   type={showRecoveryPassword ? 'text' : 'password'}
                   placeholder="••••••••"
-                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-6 pr-14"
+                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-6 pr-14"
                   value={recoveryPassword}
                   onChange={(e) => setRecoveryPassword(e.target.value)}
                 />
                 <button
                   type="button"
                   onClick={() => setShowRecoveryPassword(v => !v)}
-                  className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#9D99BC] hover:text-primary transition-colors"
+                  className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#B4B0D8] hover:text-primary transition-colors"
                 >
                   {showRecoveryPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-slate-500 dark:text-[#A8A4CC] ml-4">Confirmar nova senha</Label>
+              <Label className="text-xs font-medium text-slate-500 dark:text-[#C0BCE2] ml-4">Confirmar nova senha</Label>
               <Input
                 type={showRecoveryPassword ? 'text' : 'password'}
                 placeholder="••••••••"
-                className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
+                className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
                 value={recoveryConfirmPassword}
                 onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleRecoveryPasswordSubmit()}
@@ -4056,8 +4105,8 @@ export default function App() {
   }
 
   if (!user) {
-    const pillInput = "h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 backdrop-blur-sm focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6 placeholder:text-slate-400 dark:placeholder:text-[#7E7AAA]";
-    const fieldLabel = "text-[11px] font-medium text-slate-500 dark:text-[#A8A4CC] ml-1";
+    const pillInput = "h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 backdrop-blur-sm focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6 placeholder:text-slate-400 dark:placeholder:text-[#9C98C8]";
+    const fieldLabel = "text-[11px] font-medium text-slate-500 dark:text-[#C0BCE2] ml-1";
 
     return (
       <div className="min-h-screen flex flex-col p-6">
@@ -4076,7 +4125,7 @@ export default function App() {
                 </div>
                 <div>
                   <h1 className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] mb-2">Link enviado!</h1>
-                  <p className="text-sm font-normal text-slate-500 dark:text-[#A8A4CC]">Verifique seu e-mail ({forgotEmail}) e clique no link para definir uma nova senha.</p>
+                  <p className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2]">Verifique seu e-mail ({forgotEmail}) e clique no link para definir uma nova senha.</p>
                 </div>
                 <button
                   onClick={() => { setShowForgotPassword(false); setForgotSent(false); }}
@@ -4090,12 +4139,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setShowForgotPassword(false); setForgotError(''); }}
-                  className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5] mb-8"
+                  className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2] mb-8"
                 >
                   <ChevronLeft size={20} />
                 </button>
                 <h1 className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] mb-2">Recuperar senha</h1>
-                <p className="text-sm font-normal text-slate-500 dark:text-[#A8A4CC] mb-8">Informe seu e-mail e enviaremos um link para redefinir a senha.</p>
+                <p className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2] mb-8">Informe seu e-mail e enviaremos um link para redefinir a senha.</p>
                 <div className="space-y-5">
                   <div className="space-y-2">
                     <Label className={fieldLabel}>E-mail</Label>
@@ -4126,18 +4175,18 @@ export default function App() {
               <h1 className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] mb-5">
                 {authMode === 'signin' ? 'Entrar' : 'Criar conta'}
               </h1>
-              <div className="flex items-center gap-6 mb-8 border-b border-slate-200/70 dark:border-white/10">
+              <div className="flex items-center gap-6 mb-8 border-b border-slate-200/70 dark:border-white/[0.15]">
                 <button
                   type="button"
                   onClick={() => { setAuthMode('signin'); setAuthError(''); setAuthInfo(''); }}
-                  className={cn("text-sm pb-3 -mb-px border-b-2 transition-colors", authMode === 'signin' ? "font-medium text-slate-800 dark:text-[#EDE9E3] border-primary" : "text-slate-400 dark:text-[#9D99BC] border-transparent")}
+                  className={cn("text-sm pb-3 -mb-px border-b-2 transition-colors", authMode === 'signin' ? "font-medium text-slate-800 dark:text-[#EDE9E3] border-primary" : "text-slate-400 dark:text-[#B4B0D8] border-transparent")}
                 >
                   Entrar
                 </button>
                 <button
                   type="button"
                   onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthInfo(''); }}
-                  className={cn("text-sm pb-3 -mb-px border-b-2 transition-colors", authMode === 'signup' ? "font-medium text-slate-800 dark:text-[#EDE9E3] border-primary" : "text-slate-400 dark:text-[#9D99BC] border-transparent")}
+                  className={cn("text-sm pb-3 -mb-px border-b-2 transition-colors", authMode === 'signup' ? "font-medium text-slate-800 dark:text-[#EDE9E3] border-primary" : "text-slate-400 dark:text-[#B4B0D8] border-transparent")}
                 >
                   Criar conta
                 </button>
@@ -4186,7 +4235,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setShowAuthPassword(v => !v)}
-                      className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#9D99BC] hover:text-primary transition-colors"
+                      className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#B4B0D8] hover:text-primary transition-colors"
                       aria-label={showAuthPassword ? 'Ocultar senha' : 'Mostrar senha'}
                     >
                       {showAuthPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -4222,7 +4271,7 @@ export default function App() {
                   <span>{authMode === 'signin' ? 'Entrar' : 'Criar conta'}</span>
                 </Button>
 
-                <p className="text-[11px] font-normal text-slate-400 dark:text-[#7E7AAA] text-center leading-relaxed pt-2">
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#9C98C8] text-center leading-relaxed pt-2">
                   Ao continuar, você concorda com os Termos de Uso e a Política de Privacidade.
                 </p>
               </div>
@@ -4243,7 +4292,7 @@ export default function App() {
 
   const personColorPicker = (
     <div className="space-y-2">
-      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Cor do card</Label>
+      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Cor do card</Label>
       <div className="flex flex-wrap gap-2.5">
         {CARD_COLOR_PRESETS.map(color => {
           const current = newPersonColor || (editingPerson ? getPersonColor(editingPerson) : '');
@@ -4253,7 +4302,7 @@ export default function App() {
               type="button"
               onClick={() => setNewPersonColor(color)}
               aria-label={`Cor ${color}`}
-              className={cn("w-8 h-8 rounded-full transition-all", current === color ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-[#2A2755] scale-110" : "opacity-60")}
+              className={cn("w-8 h-8 rounded-full transition-all", current === color ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-[#3B3874] scale-110" : "opacity-60")}
               style={{ backgroundColor: color }}
             />
           );
@@ -4264,16 +4313,16 @@ export default function App() {
 
   const linkSearchBlock = (
     <div className="space-y-2 relative">
-      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Usuário no Financeiro</Label>
+      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Usuário no Financeiro</Label>
       {personLinkSelected ? (
         <>
-        <div className="rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm flex items-center gap-3 p-3">
+        <div className="rounded-2xl bg-white dark:bg-[#312E68] shadow-sm flex items-center gap-3 p-3">
           <PersonAvatar image={newPersonImage || personLinkSelected.photoURL} className="w-12 h-12 rounded-full" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{newPersonName || personLinkSelected.nickname}</p>
             <p className="text-xs font-normal text-primary flex items-center gap-1 truncate"><UserCheck size={12} />@{personLinkSelected.username}</p>
           </div>
-          <button type="button" onClick={() => { setPersonLinkSelected(null); setPersonLinkQuery(''); }} className="text-slate-300 dark:text-[#7E7AAA] hover:text-rose-400 p-2" aria-label="Trocar usuário">
+          <button type="button" onClick={() => { setPersonLinkSelected(null); setPersonLinkQuery(''); }} className="text-slate-300 dark:text-[#9C98C8] hover:text-rose-400 p-2" aria-label="Trocar usuário">
             <X size={16} />
           </button>
         </div>
@@ -4282,7 +4331,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setNewPersonImage(personLinkSelected.photoURL as string)}
-              className={cn("h-8 px-3 rounded-full text-xs font-medium transition-colors", newPersonImage === personLinkSelected.photoURL ? "bg-primary text-white" : "bg-white dark:bg-[#211E4A] text-slate-600 dark:text-[#C5C1E5] shadow-sm")}
+              className={cn("h-8 px-3 rounded-full text-xs font-medium transition-colors", newPersonImage === personLinkSelected.photoURL ? "bg-primary text-white" : "bg-white dark:bg-[#312E68] text-slate-600 dark:text-[#D8D5F2] shadow-sm")}
             >
               Usar a foto de @{personLinkSelected.username}
             </button>
@@ -4290,7 +4339,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className={cn("h-8 px-3 rounded-full text-xs font-medium transition-colors", newPersonImage && newPersonImage !== personLinkSelected.photoURL ? "bg-primary text-white" : "bg-white dark:bg-[#211E4A] text-slate-600 dark:text-[#C5C1E5] shadow-sm")}
+            className={cn("h-8 px-3 rounded-full text-xs font-medium transition-colors", newPersonImage && newPersonImage !== personLinkSelected.photoURL ? "bg-primary text-white" : "bg-white dark:bg-[#312E68] text-slate-600 dark:text-[#D8D5F2] shadow-sm")}
           >
             Escolher outra foto
           </button>
@@ -4299,10 +4348,10 @@ export default function App() {
         </>
       ) : (
         <div className="relative">
-          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#9D99BC] font-medium text-sm pointer-events-none">@</span>
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#B4B0D8] font-medium text-sm pointer-events-none">@</span>
           <Input
             placeholder="usuario"
-            className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm pl-8 pr-4 shadow-sm"
+            className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm pl-8 pr-4 shadow-sm"
             value={personLinkQuery}
             onChange={(e) => setPersonLinkQuery(e.target.value.replace(/^@+/, ''))}
             autoFocus={personMode === 'app'}
@@ -4310,17 +4359,17 @@ export default function App() {
         </div>
       )}
       {!personLinkSelected && personLinkQuery.trim() && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#211E4A] rounded-2xl shadow-deep border border-slate-50 dark:border-[#312D62] z-20 overflow-hidden max-h-48 overflow-y-auto">
-          {personLinkSearching && <p className="p-4 text-xs font-normal text-slate-300 dark:text-[#7E7AAA] text-center">Buscando...</p>}
+        <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#312E68] rounded-2xl shadow-deep border border-slate-50 dark:border-[#46427F] z-20 overflow-hidden max-h-48 overflow-y-auto">
+          {personLinkSearching && <p className="p-4 text-xs font-normal text-slate-300 dark:text-[#9C98C8] text-center">Buscando...</p>}
           {!personLinkSearching && personLinkResults.length === 0 && (
-            <p className="p-4 text-xs font-normal text-slate-300 dark:text-[#7E7AAA] text-center">Nenhum usuário encontrado.</p>
+            <p className="p-4 text-xs font-normal text-slate-300 dark:text-[#9C98C8] text-center">Nenhum usuário encontrado.</p>
           )}
           {personLinkResults.map(pr => (
             <button
               key={pr.id}
               type="button"
               onClick={() => selectLinkedProfile(pr)}
-              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-[#2A2755] text-left"
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-[#3B3874] text-left"
             >
               <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center font-medium text-xs shrink-0 overflow-hidden">
                 {pr.photoURL
@@ -4329,7 +4378,7 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{[pr.firstName, pr.lastName].filter(Boolean).join(' ') || pr.nickname}</p>
-                <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">@{pr.username}</p>
+                <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">@{pr.username}</p>
               </div>
             </button>
           ))}
@@ -4344,26 +4393,26 @@ export default function App() {
       <button
         type="button"
         onClick={() => setPersonMode('app')}
-        className="w-full flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm text-left active:scale-[0.99] transition-transform"
+        className="w-full flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-[#312E68] shadow-sm text-left active:scale-[0.99] transition-transform"
       >
         <span className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><UserCheck size={20} /></span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Sim, buscar pelo usuário</span>
-          <span className="block text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Nome e foto vêm automaticamente</span>
+          <span className="block text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Nome e foto vêm automaticamente</span>
         </span>
-        <ChevronRight size={16} className="text-slate-300 dark:text-[#7E7AAA] shrink-0" />
+        <ChevronRight size={16} className="text-slate-300 dark:text-[#9C98C8] shrink-0" />
       </button>
       <button
         type="button"
         onClick={() => setPersonMode('manual')}
-        className="w-full flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm text-left active:scale-[0.99] transition-transform"
+        className="w-full flex items-center gap-4 p-4 rounded-2xl bg-white dark:bg-[#312E68] shadow-sm text-left active:scale-[0.99] transition-transform"
       >
-        <span className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-[#312D62] text-slate-400 dark:text-[#9D99BC] flex items-center justify-center shrink-0"><Users size={20} /></span>
+        <span className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-[#46427F] text-slate-400 dark:text-[#B4B0D8] flex items-center justify-center shrink-0"><Users size={20} /></span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Não, cadastrar manualmente</span>
-          <span className="block text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Nome, foto e telefone</span>
+          <span className="block text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Nome, foto e telefone</span>
         </span>
-        <ChevronRight size={16} className="text-slate-300 dark:text-[#7E7AAA] shrink-0" />
+        <ChevronRight size={16} className="text-slate-300 dark:text-[#9C98C8] shrink-0" />
       </button>
     </div>
   ) : personMode === 'app' && !editingPerson ? (
@@ -4380,26 +4429,26 @@ export default function App() {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-20 h-20 rounded-3xl bg-white dark:bg-[#211E4A] border-2 border-dashed border-slate-200 dark:border-[#423D78] flex items-center justify-center overflow-hidden hover:border-primary transition-all group shrink-0 shadow-sm"
+          className="w-20 h-20 rounded-3xl bg-white dark:bg-[#312E68] border-2 border-dashed border-slate-200 dark:border-[#57529A] flex items-center justify-center overflow-hidden hover:border-primary transition-all group shrink-0 shadow-sm"
         >
-          <PersonAvatar image={newPersonImage} alt="Preview" className="w-full h-full" bgClassName="bg-transparent" silhouetteClassName="text-slate-300 dark:text-[#5E5A8A] group-hover:text-primary/60" />
+          <PersonAvatar image={newPersonImage} alt="Preview" className="w-full h-full" bgClassName="bg-transparent" silhouetteClassName="text-slate-300 dark:text-[#7E7AB0] group-hover:text-primary/60" />
         </button>
         <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageChange} />
         <div className="flex-1 space-y-1">
-          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Nome</Label>
+          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Nome</Label>
           <Input
             placeholder="Ex: Edson"
-            className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+            className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
             value={newPersonName || ''}
             onChange={(e) => setNewPersonName(e.target.value)}
           />
         </div>
       </div>
       <div className="space-y-1">
-        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Telefone</Label>
+        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Telefone</Label>
         <Input
           placeholder="+55 (00) 00000-0000"
-          className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+          className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
           value={newPersonPhone || ''}
           onChange={(e) => setNewPersonPhone(maskPhone(e.target.value))}
         />
@@ -4485,10 +4534,10 @@ export default function App() {
     const startDate = newTransaction.date || format(new Date(), 'yyyy-MM-dd');
     const chip = (active: boolean) => cn(
       "h-8 px-3 rounded-full text-xs font-medium transition-all whitespace-nowrap",
-      active ? "bg-primary text-white shadow-sm" : "bg-white dark:bg-[#211E4A] text-slate-500 dark:text-[#C5C1E5]"
+      active ? "bg-primary text-white shadow-sm" : "bg-white dark:bg-[#312E68] text-slate-500 dark:text-[#D8D5F2]"
     );
     const stepper = (value: React.ReactNode, onMinus: () => void, onPlus: () => void, label: string, editable = false) => (
-      <div className="flex items-center bg-white dark:bg-[#211E4A] rounded-full p-1 shadow-sm shrink-0">
+      <div className="flex items-center bg-white dark:bg-[#312E68] rounded-full p-1 shadow-sm shrink-0">
         <button type="button" onClick={onMinus} aria-label={`Diminuir ${label}`} className="w-8 h-8 rounded-full text-primary flex items-center justify-center active:scale-90 transition-transform">
           <Minus size={15} />
         </button>
@@ -4514,15 +4563,15 @@ export default function App() {
     );
     return (
       <div className="space-y-2">
-        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Repete?</Label>
-        <div className="rounded-[18px] bg-slate-50 dark:bg-[#2A2755] p-1">
+        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Repete?</Label>
+        <div className="rounded-[18px] bg-slate-50 dark:bg-[#3B3874] p-1">
           <div className="flex">
             {(['Não', 'Todo mês', 'Parcelado'] as const).map((label, k) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => chooseRepeatKind(k as 0 | 1 | 2)}
-                className={cn("flex-1 h-11 rounded-[14px] text-sm font-medium transition-colors", repeatKind === k ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]")}
+                className={cn("flex-1 h-11 rounded-[14px] text-sm font-medium transition-colors", repeatKind === k ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}
               >
                 {label}
               </button>
@@ -4534,7 +4583,7 @@ export default function App() {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">{repeatKind === 2 ? 'Parcelas' : 'Meses'}</p>
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
                     {repeatKind === 2
                       ? (firstParcelExtra > 0
                         ? `1ª de ${brlFmt(perParcel + firstParcelExtra)} + ${repeatCount - 1}x de ${brlFmt(perParcel)} · total ${brlFmt(entered)}`
@@ -4547,7 +4596,7 @@ export default function App() {
 
               {repeatKind === 1 && (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Lançar em</p>
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Lançar em</p>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex gap-1.5">
                       <button type="button" onClick={() => setRecurrenceDateMode('fixed')} className={chip(recurrenceDateMode === 'fixed')}>
@@ -4569,7 +4618,7 @@ export default function App() {
 
               {repeatKind === 2 && !editingTransaction && (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Os {brlFmt(entered)} são</p>
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Os {brlFmt(entered)} são</p>
                   <div className="flex gap-1.5">
                     <button type="button" onClick={() => setInstallmentValueMode('parcel')} className={chip(installmentValueMode === 'parcel')}>
                       O valor da parcela
@@ -4594,13 +4643,13 @@ export default function App() {
 
   const peopleSection = (
     <div className="space-y-3">
-      <Label className="text-sm font-medium text-slate-600 dark:text-[#C5C1E5]">Com quem?</Label>
+      <Label className="text-sm font-medium text-slate-600 dark:text-[#D8D5F2]">Com quem?</Label>
 
       <div className="relative">
-        <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#9D99BC] pointer-events-none" />
+        <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#B4B0D8] pointer-events-none" />
         <Input
           placeholder="Buscar pessoa ou @usuário..."
-          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm pl-10 pr-3"
+          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm pl-10 pr-3"
           value={quickAssignQuery}
           onChange={(e) => setQuickAssignQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && personSearchResults.length === 0 && handleQuickAssignPerson()}
@@ -4619,19 +4668,25 @@ export default function App() {
                 className={cn(
                   "h-10 px-3 rounded-full font-normal text-sm transition-all flex items-center gap-2 border-2",
                   isSelected
-                    ? "bg-slate-50 dark:bg-[#2A2755] border-primary text-primary"
-                    : "bg-slate-50 dark:bg-[#2A2755] border-transparent text-slate-400 dark:text-[#9D99BC]"
+                    ? "bg-slate-50 dark:bg-[#3B3874] border-primary text-primary"
+                    : "bg-slate-50 dark:bg-[#3B3874] border-transparent text-slate-400 dark:text-[#B4B0D8]"
                 )}
               >
                 <PersonAvatar image={p.image} className="w-5 h-5 rounded-full" />
                 {p.name}
+                {p.temporary && <span className="text-[10px] font-medium rounded-full bg-primary/10 text-primary px-1.5 py-0.5">temporária</span>}
               </button>
             );
           })}
+          {quickAssignQuery.trim() && !quickAssignQuery.trim().startsWith('@') && !people.some(p => normalizeText(p.name) === normalizeText(quickAssignQuery.trim())) && (
+            <button type="button" onClick={addTemporaryPerson} className="h-10 px-3 rounded-full text-sm font-medium text-primary bg-primary/10 hover:bg-primary/15 transition-colors">
+              Só desta vez: "{quickAssignQuery.trim()}"
+            </button>
+          )}
         </div>
       ) : quickAssignQuery.trim() ? (
-        <div className="bg-slate-50 dark:bg-[#2A2755] rounded-[1.25rem] p-3 space-y-2">
-          <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Ninguém encontrado com "{quickAssignQuery.trim()}".</p>
+        <div className="bg-slate-50 dark:bg-[#3B3874] rounded-[1.25rem] p-3 space-y-2">
+          <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Ninguém encontrado com "{quickAssignQuery.trim()}".</p>
           <Button
             type="button"
             onClick={handleQuickAssignPerson}
@@ -4642,21 +4697,29 @@ export default function App() {
               ? `Buscar @${quickAssignQuery.trim().replace(/^@+/, '')} como usuário`
               : `Adicionar "${quickAssignQuery.trim()}" como nova pessoa`}
           </Button>
+          <button
+            type="button"
+            onClick={addTemporaryPerson}
+            className="w-full h-10 rounded-xl text-sm font-medium text-primary bg-primary/10 hover:bg-primary/15 transition-colors"
+          >
+            Só desta vez: "{quickAssignQuery.trim().replace(/^@+/, '')}" (pessoa temporária)
+          </button>
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">Temporária não fica cadastrada: aparece em Pessoas só nos meses em que há valores entre vocês.</p>
         </div>
       ) : (
-        <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Nenhuma pessoa cadastrada ainda. Digite um nome ou @usuário para adicionar.</p>
+        <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Nenhuma pessoa cadastrada ainda. Digite um nome ou @usuário para adicionar.</p>
       )}
 
       {personSplits.length > 0 && (
         <div className="space-y-2 pt-1">
           {!isIncomeTx && (
-            <div className="flex bg-slate-50 dark:bg-[#2A2755] rounded-xl p-1">
+            <div className="flex bg-slate-50 dark:bg-[#3B3874] rounded-xl p-1">
               {([true, false] as const).map(withMe => (
                 <button
                   key={String(withMe)}
                   type="button"
                   onClick={() => setShareWithMe(withMe)}
-                  className={cn("flex-1 h-9 rounded-lg text-xs font-medium transition-all", shareWithMe === withMe ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]")}
+                  className={cn("flex-1 h-9 rounded-lg text-xs font-medium transition-all", shareWithMe === withMe ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}
                 >
                   {withMe ? 'Igual com você' : 'Só eles'}
                 </button>
@@ -4671,7 +4734,7 @@ export default function App() {
             const owes = isIncomeTx || split.owes !== false;
             const isEditing = editingShareId === split.personId;
             return (
-              <div key={split.personId} className="flex items-center gap-2.5 bg-slate-50 dark:bg-[#2A2755] rounded-2xl pl-2.5 pr-2 py-2">
+              <div key={split.personId} className="flex items-center gap-2.5 bg-slate-50 dark:bg-[#3B3874] rounded-2xl pl-2.5 pr-2 py-2">
                 <PersonAvatar image={person?.image} className="w-9 h-9 rounded-full" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{person?.name}</p>
@@ -4683,7 +4746,7 @@ export default function App() {
                     const each = Math.floor(cents / installmentCount);
                     const extra = cents - each * installmentCount;
                     return (
-                      <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                      <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
                         {installmentCount}× de {brlFmt(each / 100)}{extra > 0 ? ` · 1ª de ${brlFmt((each + extra) / 100)}` : ''}
                       </p>
                     );
@@ -4691,7 +4754,7 @@ export default function App() {
                 </div>
                 {isEditing ? (
                   <input
-                    className="w-24 h-9 bg-white dark:bg-[#211E4A] border-0 rounded-lg font-medium text-sm px-2 text-right shadow-sm outline-none focus:ring-1 focus:ring-primary/30 shrink-0"
+                    className="w-24 h-9 bg-white dark:bg-[#312E68] border-0 rounded-lg font-medium text-sm px-2 text-right shadow-sm outline-none focus:ring-1 focus:ring-primary/30 shrink-0"
                     inputMode="numeric"
                     autoFocus
                     value={split.type === 'value' ? split.value : maskCurrency(String(Math.round(share * 100)))}
@@ -4710,7 +4773,7 @@ export default function App() {
                     aria-label={`Editar valor de ${firstName}`}
                   >
                     {brlFmt(share)}
-                    <Pencil size={12} className="text-slate-300 dark:text-[#7E7AAA]" />
+                    <Pencil size={12} className="text-slate-300 dark:text-[#9C98C8]" />
                   </button>
                 )}
                 {split.type === 'value' && !isEditing && (
@@ -4726,7 +4789,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setPersonSplits(prev => prev.map(sp => sp.personId === split.personId ? { ...sp, owes: sp.owes === false } : sp))}
-                    className="w-9 h-9 rounded-full bg-white dark:bg-[#211E4A] text-primary flex items-center justify-center shadow-sm shrink-0 active:scale-90 transition-transform"
+                    className="w-9 h-9 rounded-full bg-white dark:bg-[#312E68] text-primary flex items-center justify-center shadow-sm shrink-0 active:scale-90 transition-transform"
                     aria-label={`Trocar quem deve a quem com ${firstName}`}
                   >
                     <ArrowLeftRight size={15} />
@@ -4737,11 +4800,11 @@ export default function App() {
           })}
 
           {!isIncomeTx && shareTotal - sharedSum > 0.005 && (
-            <div className="flex items-center gap-2.5 border border-dashed border-slate-200 dark:border-[#423D78] rounded-2xl pl-2.5 pr-4 py-2">
+            <div className="flex items-center gap-2.5 border border-dashed border-slate-200 dark:border-[#57529A] rounded-2xl pl-2.5 pr-4 py-2">
               <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-medium shrink-0">Eu</div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Sua parte</p>
-                <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">fica com você</p>
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">fica com você</p>
               </div>
               <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] tabular-nums">{brlFmt(shareTotal - sharedSum)}</span>
             </div>
@@ -4752,7 +4815,7 @@ export default function App() {
           )}
 
           {!isIncomeTx && personSplits.some(sp => sp.owes !== false) && (
-            <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] ml-1 leading-relaxed">
+            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
               O que te devem vira uma receita a receber em Pessoas{newTransaction.type === 'card_purchase' && newTransaction.cardId ? ', no vencimento da fatura' : ''}. Toque em ⇄ quando for você que deve.
             </p>
           )}
@@ -4765,14 +4828,15 @@ export default function App() {
   // `position: fixed` passa a ser relativo à aba e muda de altura conforme a página.
   const isDesktopNow = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
   const floatingMonthPicker = createPortal(
-  <div className="fixed bottom-24 right-6 md:bottom-12 md:right-32 z-30 flex items-center gap-0.5 bg-white dark:bg-[#211E4A] rounded-full p-1.5 border border-slate-200/70 dark:border-white/10 shadow-[0_1px_2px_rgba(60,50,120,0.08),0_4px_12px_-4px_rgba(60,50,120,0.18)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_-4px_rgba(0,0,0,0.4)]">
+  <div className="fixed bottom-24 right-6 md:bottom-12 md:right-32 z-30 flex items-center gap-0.5 bg-white dark:bg-[#312E68] rounded-full p-1.5 border border-slate-200/70 dark:border-white/[0.15] shadow-[0_1px_2px_rgba(60,50,120,0.08),0_4px_12px_-4px_rgba(60,50,120,0.18)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_-4px_rgba(0,0,0,0.4)]">
     <button
       type="button"
       onClick={prevMonth}
-      className="w-8 h-8 rounded-full flex items-center justify-center text-primary active:scale-90 transition-transform"
-      aria-label="Mês anterior" title="Mês anterior (Ctrl+←)"
+      className="group/nav relative w-8 h-8 rounded-full flex items-center justify-center text-primary hover:bg-primary/15 active:scale-90 transition-all"
+      aria-label="Mês anterior"
     >
       <ChevronLeft size={16} strokeWidth={3} />
+      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 whitespace-nowrap rounded-lg bg-slate-800 dark:bg-[#EDEAF9] text-white dark:text-[#252257] text-[11px] font-medium px-2.5 py-1.5 shadow-deep opacity-0 group-hover/nav:opacity-100 transition-opacity delay-100 hidden md:block">Mês anterior <kbd className="ml-1.5 opacity-70 font-normal">Ctrl ←</kbd></span>
     </button>
     <Popover open={isMonthPickerOpen && isDesktopNow} onOpenChange={(open) => {
       if (open) { setPickerMonth(format(currentDate, 'MM')); setPickerYear(format(currentDate, 'yyyy')); }
@@ -4794,7 +4858,7 @@ export default function App() {
           </button>
         }
       />
-      <PopoverContent side="top" align="center" sideOffset={14} className="w-72 p-4 gap-3 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#17153A] ring-1 ring-slate-200/70 dark:ring-white/10">
+      <PopoverContent side="top" align="center" sideOffset={14} className="w-72 p-4 gap-3 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] ring-1 ring-slate-200/70 dark:ring-white/[0.15]">
         <div className="flex items-center justify-between">
           <button type="button" onClick={() => setPickerYear(String(Number(pickerYear) - 1))} className="w-8 h-8 rounded-full flex items-center justify-center text-primary hover:bg-primary/10" aria-label="Ano anterior">
             <ChevronLeft size={16} strokeWidth={3} />
@@ -4812,7 +4876,7 @@ export default function App() {
                 key={m.value}
                 type="button"
                 onClick={() => { setCurrentDate(new Date(Number(pickerYear), Number(m.value) - 1, 1)); setIsMonthPickerOpen(false); }}
-                className={cn("h-10 rounded-xl text-xs font-medium transition-colors", selected ? "bg-primary text-white" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-primary/10")}
+                className={cn("h-10 rounded-xl text-xs font-medium transition-colors", selected ? "bg-primary text-white" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-primary/10")}
               >
                 {m.label.slice(0, 3)}
               </button>
@@ -4824,10 +4888,11 @@ export default function App() {
     <button
       type="button"
       onClick={nextMonth}
-      className="w-8 h-8 rounded-full flex items-center justify-center text-primary active:scale-90 transition-transform"
-      aria-label="Próximo mês" title="Próximo mês (Ctrl+→)"
+      className="group/nav relative w-8 h-8 rounded-full flex items-center justify-center text-primary hover:bg-primary/15 active:scale-90 transition-all"
+      aria-label="Próximo mês"
     >
       <ChevronRight size={16} strokeWidth={3} />
+      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 whitespace-nowrap rounded-lg bg-slate-800 dark:bg-[#EDEAF9] text-white dark:text-[#252257] text-[11px] font-medium px-2.5 py-1.5 shadow-deep opacity-0 group-hover/nav:opacity-100 transition-opacity delay-100 hidden md:block">Próximo mês <kbd className="ml-1.5 opacity-70 font-normal">Ctrl →</kbd></span>
     </button>
   </div>,
     document.body
@@ -4837,7 +4902,7 @@ export default function App() {
   const notificationsListBody = (
     <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-6 pb-6 space-y-2.5" style={{ WebkitOverflowScrolling: 'touch' }}>
       {notifications.length === 0 ? (
-        <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA] text-center py-10">Você não tem notificações.</p>
+        <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-10">Você não tem notificações.</p>
       ) : notifications.map(n => {
         const sender = people.find(pp => pp.linkedUserId && pp.linkedUserId === n.fromUserId);
         const action = n.type === 'payment_signal' ? 'avisou que já pagou'
@@ -4866,19 +4931,19 @@ export default function App() {
                   <PersonAvatar image={sender?.image} className="w-10 h-10 rounded-full" />
                 )}
                 <span className={cn(
-                  "absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#211E4A] flex items-center justify-center text-white",
+                  "absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#312E68] flex items-center justify-center text-white",
                   n.type === 'payment_signal' ? "bg-emerald-500" : n.type === 'payment_rejected' || n.type === 'budget_alert' ? "bg-rose-500" : n.type === 'due_reminder' || n.type === 'card_reminder' ? "bg-amber-500" : "bg-primary"
                 )}>
                   <TypeIcon size={10} strokeWidth={3} />
                 </span>
               </div>
-              <p className="flex-1 min-w-0 text-sm leading-snug text-slate-500 dark:text-[#A8A4CC]">
+              <p className="flex-1 min-w-0 text-sm leading-snug text-slate-500 dark:text-[#C0BCE2]">
                 {isSystem
                   ? <span className="font-medium text-slate-800 dark:text-[#EDE9E3]">{n.title}</span>
                   : <><span className="font-medium text-slate-800 dark:text-[#EDE9E3]">{senderName}</span> {action}</>}
               </p>
               <div className="flex items-center gap-1.5 shrink-0 self-start mt-0.5">
-                <span className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] whitespace-nowrap">
+                <span className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] whitespace-nowrap">
                   {formatDistanceToNowStrict(parseISO(n.createdAt), { locale: ptBR, addSuffix: true })}
                 </span>
                 {!n.read && <span className="w-2 h-2 rounded-full bg-primary" aria-label="Não lida" />}
@@ -4886,10 +4951,10 @@ export default function App() {
             </div>
 
             {tx ? (
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#2A2755] px-4 py-3 flex items-center justify-between gap-3">
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#3B3874] px-4 py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{tx.description.split(' · ')[0]}</p>
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
                     {monthLabel(getTransactionEffectiveMonth(tx))}
                     {tx.installments ? ` · parcela ${tx.installments.current}/${tx.installments.total}` : (tx.recurrence !== 'none' || tx.seriesId) ? ' · recorrente' : ''}
                   </p>
@@ -4899,7 +4964,7 @@ export default function App() {
                 </p>
               </div>
             ) : n.body ? (
-              <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">{n.body}</p>
+              <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">{n.body}</p>
             ) : null}
 
             {n.type === 'payment_signal' && tx && (tx.status === 'actual' ? (
@@ -4945,7 +5010,7 @@ export default function App() {
             ))}
 
             {n.type === 'payment_rejected' && (
-              <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+              <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                 A movimentação voltou a ficar em aberto. Se você já pagou, fale com {senderName.split(' ')[0]} e avise de novo quando estiver resolvido.
               </p>
             )}
@@ -4980,7 +5045,7 @@ export default function App() {
     <div className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] left-1/2 -translate-x-1/2 z-[80] pointer-events-none">
       <div className={cn(
         "flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium shadow-soft whitespace-nowrap",
-        !isOnline ? "bg-slate-800 text-white dark:bg-[#EDEAF9] dark:text-[#211E4A]" : "bg-primary text-white"
+        !isOnline ? "bg-slate-800 text-white dark:bg-[#EDEAF9] dark:text-[#312E68]" : "bg-primary text-white"
       )}>
         <span className={cn("w-2 h-2 rounded-full", !isOnline ? "bg-amber-400" : "bg-white animate-pulse")} />
         {!isOnline
@@ -4998,7 +5063,7 @@ export default function App() {
             <div className="px-6 pt-5 pb-3 shrink-0 flex items-start justify-between gap-3">
               <div>
                 <p className="text-lg font-heading font-medium tracking-tight text-slate-800 dark:text-[#EDE9E3]">Notificações</p>
-                <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Avisos de quem associa movimentações a você</p>
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Avisos de quem associa movimentações a você</p>
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0 mt-1">
                 {notifications.some(n => !n.read) && (
@@ -5007,7 +5072,7 @@ export default function App() {
                   </button>
                 )}
                 {clearableNotifications.length > 0 && (
-                  <button type="button" onClick={clearNotifications} className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] hover:text-rose-500 flex items-center gap-1">
+                  <button type="button" onClick={clearNotifications} className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] hover:text-rose-500 flex items-center gap-1">
                     <Trash2 size={12} /> Limpar
                   </button>
                 )}
@@ -5026,7 +5091,7 @@ export default function App() {
             userProfile?.nickname ? userProfile.nickname.charAt(0).toUpperCase() : (user?.email || 'U').charAt(0).toUpperCase()
           )}
         </div>
-        <p className="text-lg text-slate-500 dark:text-[#A8A4CC] font-normal truncate">
+        <p className="text-lg text-slate-500 dark:text-[#C0BCE2] font-normal truncate">
           Oi, <span className="font-medium text-slate-800 dark:text-[#EDE9E3]">{userProfile?.nickname || 'de novo'}</span>!
         </p>
       </button>
@@ -5034,7 +5099,7 @@ export default function App() {
         <button
           type="button"
           onClick={toggleHideValues}
-          className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5]"
+          className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2]"
           aria-label={hideValues ? 'Mostrar valores' : 'Esconder valores'}
           title={hideValues ? 'Mostrar valores' : 'Esconder valores'}
         >
@@ -5043,7 +5108,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setIsNotificationsOpen(true)}
-          className="relative w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5]"
+          className="relative w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2]"
           aria-label="Notificações"
         >
           <Bell size={18} />
@@ -5061,7 +5126,7 @@ export default function App() {
     <div className={cn("min-h-screen font-sans text-foreground selection:bg-primary/20 transition-[padding] duration-300", sidebarCollapsed ? "md:pl-[72px]" : "md:pl-60")}>
       {/* Onboarding / Nickname Modal */}
       <Dialog open={isNicknameModalOpen} onOpenChange={setIsNicknameModalOpen}>
-        <DialogContent className="max-w-none sm:max-w-sm p-0 overflow-hidden rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#17153A] flex flex-col">
+        <DialogContent className="max-w-none sm:max-w-sm p-0 overflow-hidden rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] flex flex-col">
           <DialogHeader className="sr-only">
             <DialogTitle>Quase lá</DialogTitle>
             <DialogDescription>Escolha como quer ser chamado</DialogDescription>
@@ -5072,11 +5137,11 @@ export default function App() {
                 {(tempNickname || user?.email || 'U').charAt(0).toUpperCase()}
               </div>
               <h1 className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Quase lá</h1>
-              <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC]">Como você quer ser chamado?</p>
+              <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">Como você quer ser chamado?</p>
             </div>
             <Input
               placeholder="Ex: Edson"
-              className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6 text-center"
+              className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6 text-center"
               value={tempNickname || ''}
               onChange={(e) => setTempNickname(e.target.value)}
               autoFocus
@@ -5092,13 +5157,13 @@ export default function App() {
       </Dialog>
 
       <Dialog open={!!confirmingTransaction} onOpenChange={(open) => !open && setConfirmingTransaction(null)}>
-        <DialogContent className="rounded-t-[2rem] rounded-b-none md:rounded-[2rem] border-none shadow-deep max-w-sm max-h-[90vh] p-0 overflow-hidden bg-white dark:bg-[#211E4A] flex flex-col">
+        <DialogContent className="rounded-t-[2rem] rounded-b-none md:rounded-[2rem] border-none shadow-deep max-w-sm max-h-[90vh] p-0 overflow-hidden bg-white dark:bg-[#312E68] flex flex-col">
           <div className="p-6 shrink-0">
             <DialogHeader>
               <DialogTitle className="text-xl font-heading font-medium text-slate-800 dark:text-[#EDE9E3] leading-tight">
                 {confirmingTransaction?.id.startsWith('bill-') ? 'Fatura do cartão' : 'Confirmar recebimento'}
               </DialogTitle>
-              <DialogDescription className="text-xs font-medium text-slate-500 dark:text-[#A8A4CC]">
+              <DialogDescription className="text-xs font-medium text-slate-500 dark:text-[#C0BCE2]">
                 {confirmingTransaction?.type === 'income' ? 'Registrar recebimento de' : 'Registrar pagamento de'} <strong className="text-primary">{confirmingTransaction?.description}</strong>
               </DialogDescription>
             </DialogHeader>
@@ -5106,13 +5171,13 @@ export default function App() {
           <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-hide">
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">
                   {confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Valor a pagar' : 'Quanto recebeu?'}
                 </Label>
                 <div className="relative group">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-medium text-slate-300 dark:text-[#7E7AAA] group-focus-within:text-primary transition-colors">R$</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-medium text-slate-300 dark:text-[#9C98C8] group-focus-within:text-primary transition-colors">R$</span>
                   <Input
-                    className="rounded-2xl border-none bg-slate-50 dark:bg-[#2A2755] h-12 pl-12 text-lg font-medium focus:bg-white dark:focus:bg-[#211E4A] focus:ring-2 focus:ring-primary/20 transition-all"
+                    className="rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] h-12 pl-12 text-lg font-medium focus:bg-white dark:focus:bg-[#312E68] focus:ring-2 focus:ring-primary/20 transition-all"
                     inputMode="decimal"
                     value={confirmAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     onChange={(e) => setConfirmAmount(parseCurrency(maskCurrency(e.target.value)))}
@@ -5130,7 +5195,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Data que aconteceu</Label>
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Data que aconteceu</Label>
                 <DateField
                   className="rounded-2xl h-12"
                   value={confirmDate}
@@ -5149,7 +5214,7 @@ export default function App() {
                 {confirmingTransaction?.type === 'income' ? 'Confirmar recebimento' : (confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Confirmar pagamento' : 'Confirmar pagamento')}
               </Button>
               <div className="flex gap-2">
-                <Button variant="ghost" className="flex-1 h-12 rounded-2xl font-normal text-slate-500 dark:text-[#A8A4CC] hover:bg-slate-100 dark:hover:bg-[#312D62]" onClick={() => {
+                <Button variant="ghost" className="flex-1 h-12 rounded-2xl font-normal text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#46427F]" onClick={() => {
                   if (confirmingTransaction) {
                     if (confirmingTransaction.id.startsWith('bill-')) {
                       setSelectedCard(confirmingTransaction.cardId || null);
@@ -5185,14 +5250,14 @@ export default function App() {
 
       {/* Month/Year Picker */}
       <Dialog open={isMonthPickerOpen && !isDesktopNow} onOpenChange={setIsMonthPickerOpen}>
-        <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+        <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
           <div className="p-7 space-y-5">
             <DialogHeader>
               <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Ir para o mês</DialogTitle>
             </DialogHeader>
             <div className="grid grid-cols-2 gap-3">
               <Select value={pickerMonth} onValueChange={setPickerMonth}>
-                <SelectTrigger className="h-12 border-none bg-slate-50 dark:bg-[#2A2755] rounded-xl font-normal text-sm px-4 shadow-sm">
+                <SelectTrigger className="h-12 border-none bg-slate-50 dark:bg-[#3B3874] rounded-xl font-normal text-sm px-4 shadow-sm">
                   <SelectValue placeholder="Mês" />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl border-none shadow-deep p-2">
@@ -5202,7 +5267,7 @@ export default function App() {
                 </SelectContent>
               </Select>
               <Select value={pickerYear} onValueChange={setPickerYear}>
-                <SelectTrigger className="h-12 border-none bg-slate-50 dark:bg-[#2A2755] rounded-xl font-normal text-sm px-4 shadow-sm">
+                <SelectTrigger className="h-12 border-none bg-slate-50 dark:bg-[#3B3874] rounded-xl font-normal text-sm px-4 shadow-sm">
                   <SelectValue placeholder="Ano" />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl border-none shadow-deep p-2">
@@ -5228,7 +5293,7 @@ export default function App() {
       {/* Novo lançamento (mobile) — tela cheia, em 3 etapas */}
       <div className="md:hidden">
         <Dialog open={isRegistrarOpen && window.innerWidth < 768} onOpenChange={(open) => { setIsRegistrarOpen(open); if (!open) setRegistrarStep(0); }}>
-          <DialogContent showCloseButton={false} className="max-w-none w-screen h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none flex flex-col p-0 border-none shadow-none overflow-hidden bg-white dark:bg-[#211E4A]">
+          <DialogContent showCloseButton={false} className="max-w-none w-screen h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none flex flex-col p-0 border-none shadow-none overflow-hidden bg-white dark:bg-[#312E68]">
             <DialogHeader className="sr-only">
               <DialogTitle>{editingTransaction ? 'Editar lançamento' : 'Novo lançamento'}</DialogTitle>
               <DialogDescription>Etapa {registrarStep + 1} de 3</DialogDescription>
@@ -5238,7 +5303,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => registrarStep > 0 ? setRegistrarStep(s => (s - 1) as 0 | 1 | 2) : setIsRegistrarOpen(false)}
-                className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5] shrink-0"
+                className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2] shrink-0"
                 aria-label={registrarStep > 0 ? 'Etapa anterior' : 'Fechar'}
               >
                 {registrarStep > 0 ? <ChevronLeft size={20} /> : <X size={20} />}
@@ -5250,7 +5315,7 @@ export default function App() {
                     type="button"
                     onClick={() => setRegistrarStep(s)}
                     aria-label={`Ir para etapa ${s + 1}`}
-                    className={cn("h-1.5 rounded-full transition-all", registrarStep === s ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#423D78]")}
+                    className={cn("h-1.5 rounded-full transition-all", registrarStep === s ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#57529A]")}
                   />
                 ))}
               </div>
@@ -5274,7 +5339,7 @@ export default function App() {
                     onClick={() => setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })})}
                     className={cn(
                       "flex-1 h-12 rounded-2xl font-medium transition-all flex items-center justify-center gap-2 text-sm",
-                      newTransaction.type === 'income' ? "bg-emerald-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#2A2755] text-slate-400 dark:text-[#9D99BC] hover:bg-slate-100 dark:hover:bg-[#312D62]/80"
+                      newTransaction.type === 'income' ? "bg-emerald-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
                     )}
                   >
                     <ArrowUpCircle size={18} strokeWidth={2.5} />
@@ -5284,7 +5349,7 @@ export default function App() {
                     onClick={() => setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })})}
                     className={cn(
                       "flex-1 h-12 rounded-2xl font-medium transition-all flex items-center justify-center gap-2 text-sm",
-                      (newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') ? "bg-rose-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#2A2755] text-slate-400 dark:text-[#9D99BC] hover:bg-slate-100 dark:hover:bg-[#312D62]/80"
+                      (newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') ? "bg-rose-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
                     )}
                   >
                     <ArrowDownCircle size={18} strokeWidth={2.5} />
@@ -5294,9 +5359,9 @@ export default function App() {
 
                 <div className="flex-1 flex flex-col items-center justify-center gap-10">
                   <div className="text-center space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Valor</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Valor</Label>
                     <div className="flex items-center justify-center gap-1">
-                      <span className="text-3xl font-medium text-slate-300 dark:text-[#7E7AAA]">R$</span>
+                      <span className="text-3xl font-medium text-slate-300 dark:text-[#9C98C8]">R$</span>
                       <p className="font-heading font-medium text-5xl text-slate-800 dark:text-[#EDE9E3] tracking-tight">{amountInput}</p>
                     </div>
                   </div>
@@ -5308,7 +5373,7 @@ export default function App() {
                           key={d}
                           type="button"
                           onClick={() => pressAmountDigit(d)}
-                          className={cn("h-16 rounded-2xl bg-slate-50 dark:bg-[#2A2755] text-slate-700 dark:text-[#EDEAF9] text-xl font-medium active:scale-95 transition-all", d === '0' && "col-span-2")}
+                          className={cn("h-16 rounded-2xl bg-slate-50 dark:bg-[#3B3874] text-slate-700 dark:text-[#EDEAF9] text-xl font-medium active:scale-95 transition-all", d === '0' && "col-span-2")}
                         >
                           {d}
                         </button>
@@ -5318,7 +5383,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={backspaceAmountDigit}
-                        className="h-16 rounded-2xl bg-slate-50 dark:bg-[#2A2755] text-slate-400 dark:text-[#9D99BC] flex items-center justify-center active:scale-95 transition-all"
+                        className="h-16 rounded-2xl bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] flex items-center justify-center active:scale-95 transition-all"
                         aria-label="Apagar dígito"
                       >
                         <Delete size={20} />
@@ -5339,10 +5404,10 @@ export default function App() {
             {registrarStep === 1 && (
               <div className="space-y-4 pt-4">
                 <div className="space-y-2">
-                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Descrição</Label>
+                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Descrição</Label>
                   <Input
                     placeholder="Ex: Aluguel"
-                    className="h-14 rounded-2xl border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-base px-5"
+                    className="h-14 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-base px-5"
                     value={newTransaction.description || ''}
                     onChange={(e) => setNewTransaction({...newTransaction, description: e.target.value})}
                     autoFocus
@@ -5351,22 +5416,22 @@ export default function App() {
 
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">{newTransaction.cardId ? 'Data da compra' : 'Data'}</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">{newTransaction.cardId ? 'Data da compra' : 'Data'}</Label>
                     <DateField
-                      className="h-14 rounded-2xl text-sm bg-slate-50 dark:bg-[#2A2755]"
+                      className="h-14 rounded-2xl text-sm bg-slate-50 dark:bg-[#3B3874]"
                       value={newTransaction.date || ''}
                       onChange={(v) => setTxDate(v)}
                     />
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Categoria</Label>
+                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Categoria</Label>
                       <button type="button" onClick={() => setQuickCategoryOpen(true)} className="text-[11px] font-medium text-primary flex items-center gap-1 pr-1">
                         <Plus size={12} strokeWidth={2.5} /> Nova categoria
                       </button>
                     </div>
                     <Select value={newTransaction.category || ''} onValueChange={(v) => setNewTransaction({...newTransaction, category: v})}>
-                      <SelectTrigger className="h-14 border-none bg-slate-50 dark:bg-[#2A2755] rounded-2xl font-normal text-sm px-5">
+                      <SelectTrigger className="h-14 border-none bg-slate-50 dark:bg-[#3B3874] rounded-2xl font-normal text-sm px-5">
                         <SelectValue placeholder="Selecione..." />
                       </SelectTrigger>
                       <SelectContent className="rounded-xl border-none shadow-deep p-2">
@@ -5385,14 +5450,14 @@ export default function App() {
 
                 {(newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') && cards.length > 0 && (
                   <div className="space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">É no cartão de crédito?</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">É no cartão de crédito?</Label>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => setNewTransaction({ ...newTransaction, cardId: null, type: 'expense' })}
                         className={cn(
                           "h-10 px-4 rounded-full text-sm font-medium border-2 transition-all",
-                          !newTransaction.cardId ? "bg-slate-50 dark:bg-[#2A2755] border-primary text-primary" : "bg-slate-50 dark:bg-[#2A2755] border-transparent text-slate-400 dark:text-[#9D99BC]"
+                          !newTransaction.cardId ? "bg-slate-50 dark:bg-[#3B3874] border-primary text-primary" : "bg-slate-50 dark:bg-[#3B3874] border-transparent text-slate-400 dark:text-[#B4B0D8]"
                         )}
                       >
                         Não
@@ -5404,7 +5469,7 @@ export default function App() {
                           onClick={() => setNewTransaction({ ...newTransaction, cardId: card.id, type: 'card_purchase' })}
                           className={cn(
                             "h-10 px-4 rounded-full text-sm font-medium border-2 transition-all flex items-center gap-2",
-                            newTransaction.cardId === card.id ? "bg-slate-50 dark:bg-[#2A2755] border-primary text-primary" : "bg-slate-50 dark:bg-[#2A2755] border-transparent text-slate-400 dark:text-[#9D99BC]"
+                            newTransaction.cardId === card.id ? "bg-slate-50 dark:bg-[#3B3874] border-primary text-primary" : "bg-slate-50 dark:bg-[#3B3874] border-transparent text-slate-400 dark:text-[#B4B0D8]"
                           )}
                         >
                           <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: card.color }} />
@@ -5424,9 +5489,9 @@ export default function App() {
               {peopleSection}
 
                 {newTransaction.type === 'expense' && !newTransaction.cardId && personSplits.length > 0 && (
-                  <div className="space-y-3 pt-6 border-t border-slate-100 dark:border-[#37336A]">
+                  <div className="space-y-3 pt-6 border-t border-slate-100 dark:border-[#4C4887]">
                     <div className="flex items-center justify-between">
-                      <Label className="text-sm font-medium text-slate-600 dark:text-[#C5C1E5]">Cobrar no próximo mês</Label>
+                      <Label className="text-sm font-medium text-slate-600 dark:text-[#D8D5F2]">Cobrar no próximo mês</Label>
                       <ToggleSwitch
                         checked={chargeNextMonth}
                         onChange={(checked) => {
@@ -5437,9 +5502,9 @@ export default function App() {
                     </div>
                     {chargeNextMonth && (
                       <div className="space-y-2">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Data da cobrança (5º dia útil)</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Data da cobrança (5º dia útil)</Label>
                         <DateField
-                          className="h-12 rounded-[14px] bg-slate-50 dark:bg-[#2A2755] text-sm"
+                          className="h-12 rounded-[14px] bg-slate-50 dark:bg-[#3B3874] text-sm"
                           value={linkedIncomeDate}
                           onChange={(v) => setLinkedIncomeDate(v)}
                         />
@@ -5449,8 +5514,8 @@ export default function App() {
                 )}
 
                 {newTransaction.type !== 'card_purchase' && !newTransaction.cardId && (
-                  <div className="flex items-center justify-between pt-6 border-t border-slate-100 dark:border-[#37336A]">
-                    <Label htmlFor="status-m" className="text-sm font-medium text-slate-600 dark:text-[#C5C1E5] cursor-pointer">
+                  <div className="flex items-center justify-between pt-6 border-t border-slate-100 dark:border-[#4C4887]">
+                    <Label htmlFor="status-m" className="text-sm font-medium text-slate-600 dark:text-[#D8D5F2] cursor-pointer">
                       {newTransaction.type === 'income' ? 'Já recebido?' : 'Já pago?'}
                     </Label>
                     <ToggleSwitch
@@ -5464,18 +5529,18 @@ export default function App() {
                   const linked = transactions.find(t => t.id === editingTransaction.linkedTransactionId);
                   if (!linked) return null;
                   return (
-                    <div className="pt-6 border-t border-slate-100 dark:border-[#37336A]">
+                    <div className="pt-6 border-t border-slate-100 dark:border-[#4C4887]">
                       <div
                         onClick={() => handleEditClick(linked)}
                         className="flex items-center justify-between p-4 bg-indigo-50/50 dark:bg-indigo-950/20 rounded-[1.25rem] cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-all group"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#211E4A] shadow-sm flex items-center justify-center text-indigo-500 shrink-0">
+                          <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#312E68] shadow-sm flex items-center justify-center text-indigo-500 shrink-0">
                             {linked.type === 'income' ? <ArrowUpCircle size={16} strokeWidth={3} /> : <CreditCard size={16} strokeWidth={3} />}
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs font-normal text-slate-700 dark:text-[#EDEAF9] truncate">Vinculado a: {linked.description}</p>
-                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC]">R$ {linked.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">R$ {linked.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                           </div>
                         </div>
                         <ChevronRight size={16} className="text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
@@ -5508,15 +5573,15 @@ export default function App() {
 
         {/* Categories Management Modal */}
         <Dialog open={isCategoriasOpen} onOpenChange={setIsCategoriasOpen}>
-          <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 border-none shadow-deep flex flex-col overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] sm:top-0 sm:bottom-0 sm:right-0 sm:left-auto sm:translate-x-0 sm:w-full sm:max-w-md sm:h-screen sm:rounded-l-[1.75rem] sm:rounded-r-none md:top-0 md:bottom-0 md:translate-y-0">
+          <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 border-none shadow-deep flex flex-col overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] sm:top-0 sm:bottom-0 sm:right-0 sm:left-auto sm:translate-x-0 sm:w-full sm:max-w-md sm:h-screen sm:rounded-l-[1.75rem] sm:rounded-r-none md:top-0 md:bottom-0 md:translate-y-0">
             <div className="p-6 shrink-0">
               <DialogHeader>
                 <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">Categorias</DialogTitle>
-                <DialogDescription className="font-normal text-sm text-slate-500 dark:text-[#A8A4CC] tracking-tight mt-1">Personalize sua organização</DialogDescription>
+                <DialogDescription className="font-normal text-sm text-slate-500 dark:text-[#C0BCE2] tracking-tight mt-1">Personalize sua organização</DialogDescription>
               </DialogHeader>
             </div>
             <div ref={categoriesScrollRef} className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-hide">
-              <div className="space-y-4 p-6 bg-slate-50 dark:bg-[#2A2755] rounded-[2rem]">
+              <div className="space-y-4 p-6 bg-slate-50 dark:bg-[#3B3874] rounded-[2rem]">
                 {editingCategory && (
                   <div className="flex items-center justify-between bg-primary/10 text-primary text-xs font-medium rounded-xl px-4 py-2.5">
                     <span>Editando "{editingCategory.name}"</span>
@@ -5527,12 +5592,12 @@ export default function App() {
                 )}
                 <div className="flex gap-3">
                   <div className="space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Emoji</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Emoji</Label>
                     <button
                       type="button"
                       onClick={() => setShowEmojiPicker(v => !v)}
                       className={cn(
-                        "h-12 w-16 rounded-2xl bg-white dark:bg-[#211E4A] text-center text-2xl shadow-sm flex items-center justify-center transition-all",
+                        "h-12 w-16 rounded-2xl bg-white dark:bg-[#312E68] text-center text-2xl shadow-sm flex items-center justify-center transition-all",
                         showEmojiPicker && "ring-2 ring-primary"
                       )}
                       aria-label="Escolher emoji"
@@ -5541,31 +5606,31 @@ export default function App() {
                     </button>
                   </div>
                   <div className="flex-1 space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Nome da categoria</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Nome da categoria</Label>
                     <Input
                       placeholder="Ex: Assinaturas"
-                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
                       value={newCategoryName || ''}
                       onChange={(e) => setNewCategoryName(e.target.value)}
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Orçamento mensal (opcional)</Label>
+                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Orçamento mensal (opcional)</Label>
                   <div className="relative">
-                    <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm text-slate-400 dark:text-[#9D99BC] pointer-events-none">R$</span>
+                    <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm text-slate-400 dark:text-[#B4B0D8] pointer-events-none">R$</span>
                     <Input
                       inputMode="numeric"
                       placeholder="0,00"
-                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm pl-12 pr-5 shadow-sm"
+                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm pl-12 pr-5 shadow-sm"
                       value={newCategoryBudget}
                       onChange={(e) => setNewCategoryBudget(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
                     />
                   </div>
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] ml-1">O app mostra quanto já foi usado e avisa em 80% e 100%.</p>
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1">O app mostra quanto já foi usado e avisa em 80% e 100%.</p>
                 </div>
                 {showEmojiPicker && (
-                  <div className="bg-white dark:bg-[#211E4A] rounded-2xl shadow-sm p-3 max-h-52 overflow-y-auto scrollbar-hide">
+                  <div className="bg-white dark:bg-[#312E68] rounded-2xl shadow-sm p-3 max-h-52 overflow-y-auto scrollbar-hide">
                     <div className="grid grid-cols-8 gap-1">
                       {CATEGORY_EMOJIS.map(emoji => (
                         <button
@@ -5573,7 +5638,7 @@ export default function App() {
                           type="button"
                           onClick={() => { setNewCategoryIcon(emoji); setShowEmojiPicker(false); }}
                           className={cn(
-                            "h-10 rounded-xl text-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#312D62] transition-colors",
+                            "h-10 rounded-xl text-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#46427F] transition-colors",
                             newCategoryIcon === emoji && "bg-primary/15"
                           )}
                         >
@@ -5584,8 +5649,8 @@ export default function App() {
                   </div>
                 )}
                 <div className="space-y-2">
-                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Cor</Label>
-                  <div className="grid grid-cols-5 gap-2 bg-white dark:bg-[#211E4A] p-3 rounded-2xl shadow-sm">
+                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Cor</Label>
+                  <div className="grid grid-cols-5 gap-2 bg-white dark:bg-[#312E68] p-3 rounded-2xl shadow-sm">
                     {['#8A7FF5', '#37D6A3', '#FDB8D7', '#FF6F61', '#FFC168', '#6FA8FF', '#B6ADFF', '#5FC9A8', '#F797C0'].map(color => (
                       <button
                         key={color}
@@ -5601,7 +5666,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => colorInputRef.current?.click()}
-                      className="w-8 h-8 rounded-full bg-slate-100 dark:bg-[#312D62] flex items-center justify-center text-slate-400 dark:text-[#9D99BC] hover:text-slate-600 dark:hover:text-[#C5C1E5] transition-all border-2 border-dashed border-slate-300 dark:border-[#5a5a5a]"
+                      className="w-8 h-8 rounded-full bg-slate-100 dark:bg-[#46427F] flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-slate-600 dark:hover:text-[#D8D5F2] transition-all border-2 border-dashed border-slate-300 dark:border-[#5a5a5a]"
                     >
                       <Plus size={16} />
                       <input 
@@ -5620,7 +5685,7 @@ export default function App() {
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-2 tracking-widest">Suas categorias ({categories.length})</p>
+                <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 tracking-widest">Suas categorias ({categories.length})</p>
                 <div className="space-y-2">
                   {categories.map(cat => (
                     <div key={cat.id} className="flex items-center gap-3 pl-3 pr-2 py-2 bg-card rounded-full shadow-soft group">
@@ -5629,11 +5694,11 @@ export default function App() {
                       </div>
                       <span className="flex-1 min-w-0">
                         <span className="block font-medium text-slate-700 dark:text-[#EDEAF9] text-sm truncate tracking-tight">{cat.name}</span>
-                        {!!cat.monthlyBudget && <span className="block text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">Orçamento R$ {cat.monthlyBudget.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mês</span>}
+                        {!!cat.monthlyBudget && <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Orçamento R$ {cat.monthlyBudget.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mês</span>}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
-                          className="h-9 w-9 flex items-center justify-center text-slate-300 dark:text-[#7E7AAA] hover:text-primary rounded-full transition-all"
+                          className="h-9 w-9 flex items-center justify-center text-slate-300 dark:text-[#9C98C8] hover:text-primary rounded-full transition-all"
                           onClick={() => {
                             setEditingCategory(cat);
                             setNewCategoryName(cat.name);
@@ -5648,7 +5713,7 @@ export default function App() {
                           <Pencil size={14} strokeWidth={2.5} />
                         </button>
                         <button
-                          className="h-9 w-9 flex items-center justify-center text-slate-300 dark:text-[#7E7AAA] hover:text-rose-400 rounded-full transition-all"
+                          className="h-9 w-9 flex items-center justify-center text-slate-300 dark:text-[#9C98C8] hover:text-rose-400 rounded-full transition-all"
                           onClick={() => handleDeleteCategory(cat.id)}
                         >
                           <Trash2 size={14} strokeWidth={2.5} />
@@ -5669,42 +5734,42 @@ export default function App() {
           <DialogTrigger 
             render={
               <Button 
-                className="w-16 h-16 rounded-full bg-primary hover:active:scale-90 shadow-deep p-0 border-[6px] border-white dark:border-[#211E4A] transition-all duration-500 overflow-hidden group"
+                className="w-16 h-16 rounded-full bg-primary hover:active:scale-90 shadow-deep p-0 border-[6px] border-white dark:border-[#312E68] transition-all duration-500 overflow-hidden group"
                 onClick={() => handleOpenRegistrar()}
               >
                 <Plus size={32} className="text-white relative z-10 transition-transform duration-500 group-hover:rotate-90" strokeWidth={3} />
               </Button>
             }
           />
-          <DialogContent className="max-w-none p-0 overflow-hidden border-none shadow-deep bg-[#F6F4FD] dark:bg-[#17153A] flex flex-col sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(1080px,94vw)] sm:max-w-none sm:h-[min(760px,92vh)] sm:rounded-[1.75rem]">
+          <DialogContent className="max-w-none p-0 overflow-hidden border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] flex flex-col sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(1080px,94vw)] sm:max-w-none sm:h-[min(760px,92vh)] sm:rounded-[1.75rem]">
             {/* Cabeçalho: título, tipo e valor numa linha só */}
-            <div className="shrink-0 px-8 pt-7 pb-5 flex items-end justify-between gap-8 border-b border-slate-200/70 dark:border-white/10">
+            <div className="shrink-0 px-8 pt-7 pb-5 flex items-end justify-between gap-8 border-b border-slate-200/70 dark:border-white/[0.15]">
               <div className="min-w-0">
                 <DialogHeader>
                   <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">{editingTransaction ? 'Editar lançamento' : 'Novo lançamento'}</DialogTitle>
                   <DialogDescription className="text-xs">Preencha o essencial à esquerda; repetição e pessoas ficam à direita.</DialogDescription>
                 </DialogHeader>
-                <div className="flex bg-white dark:bg-[#211E4A] rounded-[14px] p-1 mt-4 w-fit shadow-sm">
+                <div className="flex bg-white dark:bg-[#312E68] rounded-[14px] p-1 mt-4 w-fit shadow-sm">
                   <button
                     type="button"
                     onClick={() => setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })})}
-                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type !== 'income' ? "bg-rose-400 text-white" : "text-slate-400 dark:text-[#9D99BC]")}
+                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type !== 'income' ? "bg-rose-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
                   >
                     <ArrowDownCircle size={16} strokeWidth={2.5} /> Despesa
                   </button>
                   <button
                     type="button"
                     onClick={() => setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })})}
-                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type === 'income' ? "bg-emerald-400 text-white" : "text-slate-400 dark:text-[#9D99BC]")}
+                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type === 'income' ? "bg-emerald-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
                   >
                     <ArrowUpCircle size={16} strokeWidth={2.5} /> Receita
                   </button>
                 </div>
               </div>
               <div className="text-right shrink-0 pr-8">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Valor</Label>
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Valor</Label>
                 <div className="flex items-baseline justify-end gap-2">
-                  <span className="text-2xl font-medium text-slate-300 dark:text-[#7E7AAA]">R$</span>
+                  <span className="text-2xl font-medium text-slate-300 dark:text-[#9C98C8]">R$</span>
                   <input
                     inputMode="decimal"
                     autoFocus
@@ -5728,12 +5793,12 @@ export default function App() {
 
             {/* Corpo em duas colunas; cada uma rola sozinha se precisar */}
             <div className="flex-1 min-h-0 grid grid-cols-2">
-              <div className="min-h-0 overflow-y-auto px-8 py-6 space-y-5 border-r border-slate-200/70 dark:border-white/10">
+              <div className="min-h-0 overflow-y-auto px-8 py-6 space-y-5 border-r border-slate-200/70 dark:border-white/[0.15]">
                 <div className="space-y-2">
-                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Descrição</Label>
+                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Descrição</Label>
                   <Input
                     placeholder="Ex: Aluguel"
-                    className="h-12 rounded-[14px] border-none bg-white dark:bg-[#211E4A] font-normal text-base px-5 shadow-sm"
+                    className="h-12 rounded-[14px] border-none bg-white dark:bg-[#312E68] font-normal text-base px-5 shadow-sm"
                     value={newTransaction.description || ''}
                     onChange={(e) => setNewTransaction({...newTransaction, description: e.target.value})}
                   />
@@ -5741,22 +5806,22 @@ export default function App() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">{newTransaction.cardId ? 'Data da compra' : 'Data'}</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">{newTransaction.cardId ? 'Data da compra' : 'Data'}</Label>
                     <DateField
-                      className="h-12 rounded-[14px] bg-white dark:bg-[#211E4A] text-sm px-5 shadow-sm"
+                      className="h-12 rounded-[14px] bg-white dark:bg-[#312E68] text-sm px-5 shadow-sm"
                       value={newTransaction.date || ''}
                       onChange={(v) => setTxDate(v)}
                     />
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Categoria</Label>
+                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Categoria</Label>
                       <button type="button" onClick={() => setQuickCategoryOpen(true)} className="text-[11px] font-medium text-primary flex items-center gap-1 pr-1">
                         <Plus size={12} strokeWidth={2.5} /> Nova
                       </button>
                     </div>
                     <Select value={newTransaction.category || ''} onValueChange={(v) => setNewTransaction({...newTransaction, category: v})}>
-                      <SelectTrigger className="h-12 data-[size=default]:h-12 border-none bg-white dark:bg-[#211E4A] rounded-[14px] font-normal text-sm px-5 shadow-sm">
+                      <SelectTrigger className="h-12 data-[size=default]:h-12 border-none bg-white dark:bg-[#312E68] rounded-[14px] font-normal text-sm px-5 shadow-sm">
                         <SelectValue placeholder="Selecione..." />
                       </SelectTrigger>
                       <SelectContent className="rounded-xl border-none shadow-deep p-2">
@@ -5775,12 +5840,12 @@ export default function App() {
 
                 {(newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') && cards.length > 0 && (
                   <div className="space-y-2">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">No cartão de crédito?</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">No cartão de crédito?</Label>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => setNewTransaction({ ...newTransaction, cardId: null, type: 'expense' })}
-                        className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors", !newTransaction.cardId ? "bg-white dark:bg-[#211E4A] border-primary text-primary" : "bg-white dark:bg-[#211E4A] border-transparent text-slate-400 dark:text-[#9D99BC]")}
+                        className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors", !newTransaction.cardId ? "bg-white dark:bg-[#312E68] border-primary text-primary" : "bg-white dark:bg-[#312E68] border-transparent text-slate-400 dark:text-[#B4B0D8]")}
                       >
                         Não
                       </button>
@@ -5789,7 +5854,7 @@ export default function App() {
                           key={card.id}
                           type="button"
                           onClick={() => setNewTransaction({ ...newTransaction, cardId: card.id, type: 'card_purchase' })}
-                          className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors flex items-center gap-2", newTransaction.cardId === card.id ? "bg-white dark:bg-[#211E4A] border-primary text-primary" : "bg-white dark:bg-[#211E4A] border-transparent text-slate-400 dark:text-[#9D99BC]")}
+                          className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors flex items-center gap-2", newTransaction.cardId === card.id ? "bg-white dark:bg-[#312E68] border-primary text-primary" : "bg-white dark:bg-[#312E68] border-transparent text-slate-400 dark:text-[#B4B0D8]")}
                         >
                           <span className="w-3 h-3 rounded-full" style={{ backgroundColor: card.color }} />
                           {card.name}
@@ -5827,7 +5892,7 @@ export default function App() {
             </div>
 
             {/* Rodapé fixo */}
-            <div className="shrink-0 px-8 py-4 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+            <div className="shrink-0 px-8 py-4 border-t border-slate-200/70 dark:border-white/[0.15] flex items-center justify-between gap-3">
               {editingTransaction && !editingTransaction.id.startsWith('bill-') ? (
                 <button
                   type="button"
@@ -5842,12 +5907,12 @@ export default function App() {
                   <div className="flex items-center gap-3 mr-3">
                     {chargeNextMonth && (
                       <DateField
-                        className="h-10 rounded-[12px] bg-slate-50 dark:bg-[#2A2755] text-sm w-40"
+                        className="h-10 rounded-[12px] bg-slate-50 dark:bg-[#3B3874] text-sm w-40"
                         value={linkedIncomeDate}
                         onChange={(v) => setLinkedIncomeDate(v)}
                       />
                     )}
-                    <label className="flex items-center gap-2.5 text-sm font-medium text-slate-600 dark:text-[#C5C1E5] cursor-pointer">
+                    <label className="flex items-center gap-2.5 text-sm font-medium text-slate-600 dark:text-[#D8D5F2] cursor-pointer">
                       Cobrar no próximo mês
                       <ToggleSwitch
                         checked={chargeNextMonth}
@@ -5860,7 +5925,7 @@ export default function App() {
                   </div>
                 )}
                 {newTransaction.type !== 'card_purchase' && !newTransaction.cardId && (
-                  <label className="flex items-center gap-2.5 mr-3 text-sm font-medium text-slate-600 dark:text-[#C5C1E5] cursor-pointer">
+                  <label className="flex items-center gap-2.5 mr-3 text-sm font-medium text-slate-600 dark:text-[#D8D5F2] cursor-pointer">
                     {newTransaction.type === 'income' ? 'Já recebido' : 'Já pago'}
                     <ToggleSwitch
                       checked={newTransaction.status === 'actual'}
@@ -5868,7 +5933,7 @@ export default function App() {
                     />
                   </label>
                 )}
-                <button type="button" onClick={() => setIsRegistrarOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C5C1E5] hover:bg-slate-100 dark:hover:bg-[#2A2755] transition-colors">
+                <button type="button" onClick={() => setIsRegistrarOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#D8D5F2] hover:bg-slate-100 dark:hover:bg-[#3B3874] transition-colors">
                   Cancelar
                 </button>
                 <Button onClick={() => handleAddTransaction()} disabled={!newTransaction.description || parseCurrency(amountInput) === 0} className="h-11 px-8 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-40">
@@ -5881,7 +5946,7 @@ export default function App() {
       </div>
 
       {/* Bottom Navigation - Mobile */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 w-full bg-[#F6F4FD] dark:bg-[#17153A] border-t border-slate-200/70 dark:border-white/10 flex items-center justify-around px-4 pt-3 z-40 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 w-full bg-[#F6F4FD] dark:bg-[#252257] border-t border-slate-200/70 dark:border-white/[0.15] flex items-center justify-around px-4 pt-3 z-40 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <MobileNavItem
           active={activeTab === 'visao-geral'}
           onClick={() => setActiveTab('visao-geral')}
@@ -5911,7 +5976,7 @@ export default function App() {
         />
 
         <Dialog open={isNotificationsOpen && !isDesktopView} onOpenChange={setIsNotificationsOpen}>
-          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] h-[85dvh] sm:h-auto sm:max-h-[85vh] flex flex-col">
+          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] h-[85dvh] sm:h-auto sm:max-h-[85vh] flex flex-col">
             <div className="p-6 pb-3 pr-14 shrink-0">
               <DialogHeader>
                 <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Notificações</DialogTitle>
@@ -5924,7 +5989,7 @@ export default function App() {
                   </button>
                 )}
                 {clearableNotifications.length > 0 && (
-                  <button type="button" onClick={clearNotifications} className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] flex items-center gap-1">
+                  <button type="button" onClick={clearNotifications} className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] flex items-center gap-1">
                     <Trash2 size={12} /> Limpar
                   </button>
                 )}
@@ -5935,7 +6000,7 @@ export default function App() {
         </Dialog>
 
         <Dialog open={!!sharedTxDetail} onOpenChange={(open) => { if (!open) setSharedTxDetail(null); }}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             {sharedTxDetail && (() => {
               const t = sharedTxDetail;
               const iOwe = t.type !== 'income';
@@ -5947,7 +6012,7 @@ export default function App() {
                     <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{t.description.split(' · ')[0]}</DialogTitle>
                     <DialogDescription className="text-xs">Associada a você por {owner?.name || 'outra pessoa'} · {format(parseISO(t.date), 'dd/MM/yyyy')}</DialogDescription>
                   </DialogHeader>
-                  <div className="rounded-2xl bg-white dark:bg-[#211E4A] p-4 flex items-center justify-between">
+                  <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 flex items-center justify-between">
                     <span className={cn("text-sm font-medium", iOwe ? "text-rose-500 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}>
                       {iOwe ? `Você deve a ${ownerName}` : `${ownerName} te deve`}
                     </span>
@@ -5964,7 +6029,7 @@ export default function App() {
                         Avisar que já paguei
                       </button>
                     ))}
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] text-center">Só quem criou pode editar ou excluir essa movimentação.</p>
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] text-center">Só quem criou pode editar ou excluir essa movimentação.</p>
                 </div>
               );
             })()}
@@ -5972,7 +6037,7 @@ export default function App() {
         </Dialog>
 
         <Dialog open={quickCategoryOpen} onOpenChange={setQuickCategoryOpen}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] z-[80]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] z-[80]">
             <div className="p-6 space-y-4">
               <DialogHeader>
                 <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Nova categoria</DialogTitle>
@@ -5982,14 +6047,14 @@ export default function App() {
                 <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0" style={{ backgroundColor: quickCategoryColor }}>{quickCategoryIcon}</div>
                 <Input
                   placeholder="Ex: Pet"
-                  className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+                  className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
                   value={quickCategoryName}
                   onChange={(e) => setQuickCategoryName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleQuickCreateCategory()}
                   autoFocus
                 />
               </div>
-              <div className="bg-white dark:bg-[#211E4A] rounded-2xl p-2 max-h-40 overflow-y-auto scrollbar-hide">
+              <div className="bg-white dark:bg-[#312E68] rounded-2xl p-2 max-h-40 overflow-y-auto scrollbar-hide">
                 <div className="grid grid-cols-8 gap-1">
                   {CATEGORY_EMOJIS.map(emoji => (
                     <button
@@ -6010,7 +6075,7 @@ export default function App() {
                     type="button"
                     onClick={() => setQuickCategoryColor(color)}
                     aria-label={`Cor ${color}`}
-                    className={cn("w-7 h-7 rounded-full transition-all", quickCategoryColor === color ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-[#17153A]" : "opacity-60")}
+                    className={cn("w-7 h-7 rounded-full transition-all", quickCategoryColor === color ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-[#252257]" : "opacity-60")}
                     style={{ backgroundColor: color }}
                   />
                 ))}
@@ -6028,7 +6093,7 @@ export default function App() {
         </Dialog>
 
         <Dialog open={isGlobalSearchOpen} onOpenChange={setIsGlobalSearchOpen}>
-          <DialogContent showCloseButton={false} className="max-w-none sm:max-w-xl sm:top-[12vh] sm:bottom-auto rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] max-h-[70vh] flex flex-col">
+          <DialogContent showCloseButton={false} className="max-w-none sm:max-w-xl sm:top-[12vh] sm:bottom-auto rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] max-h-[70vh] flex flex-col">
             <DialogHeader className="sr-only">
               <DialogTitle>Buscar</DialogTitle>
               <DialogDescription>Procure movimentações, pessoas e cartões</DialogDescription>
@@ -6038,7 +6103,7 @@ export default function App() {
               const q = globalQuery;
               const hits: Hit[] = [];
               if (q.trim()) {
-                people.filter(pp => matchesQuery(q, pp.name)).slice(0, 4).forEach(pp => hits.push({
+                people.filter(pp => !pp.temporary && matchesQuery(q, pp.name)).slice(0, 4).forEach(pp => hits.push({
                   key: `p-${pp.id}`, icon: <PersonAvatar image={pp.image} className="w-7 h-7 rounded-full" />,
                   title: pp.name, sub: 'Pessoa', run: () => { setSelectedPersonId(pp.id); setActiveTab('pessoas'); }
                 }));
@@ -6065,11 +6130,11 @@ export default function App() {
                 <>
                   <div className="p-4 pb-2 shrink-0">
                     <div className="relative">
-                      <Search size={16} strokeWidth={2.5} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#7E7AAA]" />
+                      <Search size={16} strokeWidth={2.5} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#9C98C8]" />
                       <Input
                         autoFocus
                         placeholder="Buscar movimentação, pessoa ou cartão…"
-                        className="h-12 rounded-full border-none bg-white dark:bg-[#211E4A] font-normal text-sm pl-11 shadow-sm"
+                        className="h-12 rounded-full border-none bg-white dark:bg-[#312E68] font-normal text-sm pl-11 shadow-sm"
                         value={globalQuery}
                         onChange={(e) => { setGlobalQuery(e.target.value); setGlobalIndex(0); }}
                         onKeyDown={(e) => {
@@ -6082,21 +6147,21 @@ export default function App() {
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3">
                     {!q.trim() ? (
-                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] text-center py-8">Digite para procurar. Setas para navegar, Enter para abrir.</p>
+                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] text-center py-8">Digite para procurar. Setas para navegar, Enter para abrir.</p>
                     ) : hits.length === 0 ? (
-                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] text-center py-8">Nada encontrado.</p>
+                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] text-center py-8">Nada encontrado.</p>
                     ) : hits.map((h, i) => (
                       <button
                         key={h.key}
                         type="button"
                         onMouseEnter={() => setGlobalIndex(i)}
                         onClick={() => pick(h)}
-                        className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors", i === active ? "bg-primary/10" : "hover:bg-slate-50 dark:hover:bg-[#2A2755]")}
+                        className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors", i === active ? "bg-primary/10" : "hover:bg-slate-50 dark:hover:bg-[#3B3874]")}
                       >
-                        <span className="w-8 h-8 rounded-full bg-white dark:bg-[#211E4A] flex items-center justify-center shrink-0 overflow-hidden text-slate-500 dark:text-[#C5C1E5]">{h.icon}</span>
+                        <span className="w-8 h-8 rounded-full bg-white dark:bg-[#312E68] flex items-center justify-center shrink-0 overflow-hidden text-slate-500 dark:text-[#D8D5F2]">{h.icon}</span>
                         <span className="flex-1 min-w-0">
                           <span className="block text-sm font-medium text-slate-800 dark:text-[#EDEAF9] truncate">{h.title}</span>
-                          <span className="block text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">{h.sub}</span>
+                          <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">{h.sub}</span>
                         </span>
                         {h.right && <span className={cn("text-sm font-medium tabular-nums shrink-0", h.tone)}>{h.right}</span>}
                       </button>
@@ -6110,7 +6175,7 @@ export default function App() {
 
         {/* Estorno no cartão: valor que abate a fatura */}
         <Dialog open={isRefundOpen} onOpenChange={setIsRefundOpen}>
-          <DialogContent className="sm:max-w-md rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="sm:max-w-md rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             {(() => {
               const card = cards.find(c => c.id === selectedCard) || cards[0];
               const billMonth = card && refundDate
@@ -6125,14 +6190,14 @@ export default function App() {
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-1">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Valor do estorno</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Valor do estorno</Label>
                     <div className="relative">
-                      <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#9D99BC]">R$</span>
+                      <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">R$</span>
                       <Input
                         autoFocus
                         inputMode="numeric"
                         placeholder="0,00"
-                        className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-medium text-lg pl-12 pr-5 shadow-sm tabular-nums"
+                        className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-medium text-lg pl-12 pr-5 shadow-sm tabular-nums"
                         value={refundAmount}
                         onChange={(e) => setRefundAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
                         onKeyDown={(e) => { if (e.key === 'Enter') handleSaveRefund(); }}
@@ -6140,26 +6205,26 @@ export default function App() {
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Descrição (opcional)</Label>
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Descrição (opcional)</Label>
                     <Input
                       placeholder="Ex: Devolução da loja"
-                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#211E4A] font-normal text-sm px-5 shadow-sm"
+                      className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
                       value={refundDesc}
                       onChange={(e) => setRefundDesc(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') handleSaveRefund(); }}
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Data</Label>
-                    <DateField value={refundDate} onChange={setRefundDate} className="h-12 rounded-2xl bg-white dark:bg-[#211E4A] shadow-sm" />
+                    <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Data</Label>
+                    <DateField value={refundDate} onChange={setRefundDate} className="h-12 rounded-2xl bg-white dark:bg-[#312E68] shadow-sm" />
                     {billMonth && (
-                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] ml-1 pt-1">
-                        Entra na fatura de <strong className="font-medium text-slate-600 dark:text-[#C5C1E5]">{format(billMonth, "MMMM 'de' yyyy", { locale: ptBR })}</strong>.
+                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 pt-1">
+                        Entra na fatura de <strong className="font-medium text-slate-600 dark:text-[#D8D5F2]">{format(billMonth, "MMMM 'de' yyyy", { locale: ptBR })}</strong>.
                       </p>
                     )}
                   </div>
                   <div className="flex items-center justify-end gap-2 pt-1">
-                    <button type="button" onClick={() => setIsRefundOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C5C1E5] hover:bg-slate-100 dark:hover:bg-[#2A2755]">Cancelar</button>
+                    <button type="button" onClick={() => setIsRefundOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#D8D5F2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
                     <Button onClick={handleSaveRefund} disabled={refundSaving || !parseCurrency(refundAmount)} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
                       {refundSaving ? 'Salvando…' : 'Registrar estorno'}
                     </Button>
@@ -6207,7 +6272,7 @@ export default function App() {
         />
 
         <Dialog open={!!settleConfirm} onOpenChange={(open) => { if (!open) setSettleConfirm(null); }}>
-          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] h-[85dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col">
+          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] h-[85dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col">
             {settleConfirm && (() => {
               const { person, month, charges } = settleConfirm;
               const firstName = person.name.split(' ')[0];
@@ -6224,8 +6289,8 @@ export default function App() {
                     <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">{title}</p>
                     <p className={cn("text-sm font-medium tabular-nums", tone)}>{brl(sum(included(list)))}</p>
                   </div>
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] -mt-1">{hint}</p>
-                  <div className="rounded-lg bg-white dark:bg-[#211E4A] divide-y divide-slate-100 dark:divide-white/5 overflow-hidden">
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] -mt-1">{hint}</p>
+                  <div className="rounded-lg bg-white dark:bg-[#312E68] divide-y divide-slate-100 dark:divide-white/5 overflow-hidden">
                     {list.map(t => {
                       const on = !settleExcluded.includes(t.id);
                       return (
@@ -6233,8 +6298,8 @@ export default function App() {
                           <span className={cn("size-5 rounded-md border flex items-center justify-center shrink-0 transition-colors", on ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 dark:border-white/20")}>
                             {on && <Check className="size-3.5" />}
                           </span>
-                          <span className={cn("flex-1 text-xs font-normal text-slate-600 dark:text-[#C5C1E5] truncate", !on && "text-slate-300 dark:text-[#6E6A99]")}>{t.description.split(' · ')[0]}</span>
-                          <span className={cn("text-xs font-medium text-slate-700 dark:text-[#EDEAF9] tabular-nums shrink-0", !on && "text-slate-300 dark:text-[#6E6A99]")}>{brl(t.amount)}</span>
+                          <span className={cn("flex-1 text-xs font-normal text-slate-600 dark:text-[#D8D5F2] truncate", !on && "text-slate-300 dark:text-[#8C88BC]")}>{t.description.split(' · ')[0]}</span>
+                          <span className={cn("text-xs font-medium text-slate-700 dark:text-[#EDEAF9] tabular-nums shrink-0", !on && "text-slate-300 dark:text-[#8C88BC]")}>{brl(t.amount)}</span>
                         </button>
                       );
                     })}
@@ -6279,7 +6344,7 @@ export default function App() {
         {offlineBanner}
 
         <Dialog open={isAvisosOpen} onOpenChange={setIsAvisosOpen}>
-          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] h-[85dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col z-[70]">
+          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] h-[85dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col z-[70]">
             <div className="p-6 pb-2 pr-14 shrink-0">
               <DialogHeader>
                 <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Avisos</DialogTitle>
@@ -6289,11 +6354,11 @@ export default function App() {
               </DialogHeader>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5" style={{ WebkitOverflowScrolling: 'touch' }}>
-              <div className="rounded-2xl bg-white dark:bg-[#211E4A] p-4 flex items-center gap-3">
+              <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 flex items-center gap-3">
                 <span className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><Smartphone size={18} /></span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Receber também no celular</p>
-                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">
+                  <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
                     {pushSupport === 'supported'
                       ? (pushEnabled ? 'Ligado neste aparelho' : 'Vale só para este aparelho')
                       : pushSupport === 'needs-install'
@@ -6307,8 +6372,8 @@ export default function App() {
               </div>
 
               <div className="space-y-2">
-                <p className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">QUAIS AVISOS</p>
-                <div className="rounded-2xl bg-white dark:bg-[#211E4A] divide-y divide-slate-100 dark:divide-white/5">
+                <p className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">QUAIS AVISOS</p>
+                <div className="rounded-2xl bg-white dark:bg-[#312E68] divide-y divide-slate-100 dark:divide-white/5">
                   {([
                     ['shared', 'Compartilhamentos', 'Alguém associou uma movimentação a você', Users],
                     ['payments', 'Pagamentos', '"Já paguei" e pagamento não reconhecido', CheckCircle2],
@@ -6320,13 +6385,13 @@ export default function App() {
                       <Icon size={18} className="text-primary shrink-0" />
                       <span className="flex-1 min-w-0">
                         <span className="block text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">{title}</span>
-                        <span className="block text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">{description}</span>
+                        <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">{description}</span>
                       </span>
                       <ToggleSwitch checked={notificationPrefs[key] !== false} onChange={(v) => setNotificationPref(key, v)} />
                     </label>
                   ))}
                 </div>
-                <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed ml-1">
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed ml-1">
                   Desligar um aviso tira ele do sino e do celular. Compartilhamentos e pagamentos continuam no sino, porque podem pedir uma resposta sua; desligados, só deixam de chegar no celular.
                 </p>
               </div>
@@ -6337,19 +6402,19 @@ export default function App() {
         <ImageCropper src={cropSrc} onCancel={() => setCropSrc(null)} onConfirm={handleCropConfirm} />
 
         <Dialog open={isProfileOpen} onOpenChange={setIsProfileOpen}>
-          <DialogContent className="max-w-none sm:max-w-none w-screen h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 overflow-hidden border-none shadow-none flex flex-col bg-[#F6F4FD] dark:bg-[#17153A] md:top-1/2 md:bottom-auto md:left-1/2 md:right-auto md:-translate-x-1/2 md:-translate-y-1/2 md:w-[min(880px,92vw)] md:max-w-none md:h-auto md:max-h-[88vh] md:rounded-[1.75rem] md:shadow-deep">
-            <div className="flex flex-col flex-1 min-h-0 h-full">
-            <div className="px-6 pt-6 pb-2 shrink-0 md:px-8 md:pt-7 md:pb-5 md:border-b md:border-slate-200/70 dark:md:border-white/10">
+          <DialogContent className="max-w-none sm:max-w-none w-screen h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 overflow-hidden border-none shadow-none flex flex-col bg-[#F6F4FD] dark:bg-[#252257] md:top-1/2 md:bottom-auto md:left-1/2 md:right-auto md:-translate-x-1/2 md:-translate-y-1/2 md:w-[min(960px,92vw)] md:max-w-none md:h-[min(640px,88vh)] md:rounded-[1.75rem] md:shadow-deep">
+            <div className="flex flex-col flex-1 min-h-0 h-full md:flex-row">
+            <div className="px-6 pt-6 pb-2 shrink-0 md:w-[290px] md:px-6 md:py-7 md:flex md:flex-col md:border-r md:border-slate-200/70 dark:md:border-white/[0.15] md:bg-white/60 dark:md:bg-white/[0.04]">
               <DialogHeader className="sr-only">
                 <DialogTitle>Minha conta</DialogTitle>
                 <DialogDescription>{userProfile?.username ? `@${userProfile.username} · ` : ''}{user?.email}</DialogDescription>
               </DialogHeader>
-              <h1 className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] mb-6 md:text-2xl md:mb-5">Minha conta</h1>
-              <div className="flex items-center gap-4 md:gap-5">
+              <h1 className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] mb-6 md:text-xl md:mb-8">Minha conta</h1>
+              <div className="flex items-center gap-4 md:flex-col md:text-center md:gap-4">
                 <button
                   type="button"
                   onClick={() => profileImageInputRef.current?.click()}
-                  className="relative w-14 h-14 md:w-16 md:h-16 rounded-full bg-primary flex items-center justify-center text-white font-medium text-xl md:text-2xl shrink-0 overflow-visible"
+                  className="relative w-14 h-14 md:w-24 md:h-24 rounded-full bg-primary flex items-center justify-center text-white font-medium text-xl md:text-4xl shrink-0 overflow-visible"
                   aria-label="Alterar foto de perfil"
                 >
                   <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
@@ -6359,8 +6424,8 @@ export default function App() {
                       (userProfile?.nickname || user?.email || 'U').charAt(0).toUpperCase()
                     )}
                   </div>
-                  <div className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-secondary text-secondary-foreground border-2 border-white dark:border-[#211E4A] flex items-center justify-center shadow-sm">
-                    <Camera size={11} />
+                  <div className="absolute -bottom-0.5 -right-0.5 w-6 h-6 md:w-8 md:h-8 rounded-full bg-secondary text-secondary-foreground border-2 border-white dark:border-[#312E68] flex items-center justify-center shadow-sm">
+                    <Camera size={11} className="md:w-[14px] md:h-[14px]" />
                   </div>
                 </button>
                 <input
@@ -6370,26 +6435,34 @@ export default function App() {
                   accept="image/*"
                   onChange={handleProfileImageChange}
                 />
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 md:w-full md:flex-none">
                   <p className="font-medium text-slate-800 dark:text-[#EDE9E3] truncate md:text-lg">{userProfile?.nickname || user?.email?.split('@')[0] || 'Usuário'}</p>
-                  <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] truncate">
+                  <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
                     {userProfile?.username ? `@${userProfile.username} · ` : ''}{user?.email}
                   </p>
                 </div>
                 <button
                   onClick={handleOpenAccountEdit}
-                  className="w-11 h-11 md:w-auto md:px-4 md:mr-8 md:gap-2 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center shrink-0"
+                  className="w-11 h-11 md:w-full md:h-10 md:px-4 md:gap-2 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center shrink-0"
                   aria-label="Editar informações"
                 >
                   <Pencil size={16} strokeWidth={2.5} />
                   <span className="hidden md:inline text-sm font-medium">Editar perfil</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="hidden md:flex mt-auto h-10 w-full rounded-full items-center justify-center gap-2 text-sm font-medium text-rose-500 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-colors"
+              >
+                <LogOut size={15} /> Sair do aplicativo
+              </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-6 md:p-8">
-              <div className="w-full space-y-8 md:space-y-0 md:grid md:grid-cols-2 md:gap-x-8 md:gap-y-6 md:items-start">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 md:p-7">
+              <div className="w-full space-y-8 md:space-y-0 md:grid md:grid-cols-2 md:gap-x-6 md:gap-y-6 md:items-start">
 
+                <div className="space-y-8 md:space-y-6">
                 <AccountSection label="Gerenciamento">
                   <AccountRow
                     icon={<Settings size={18} />}
@@ -6408,7 +6481,9 @@ export default function App() {
                   />
                 </AccountSection>
 
-                <AccountSection label="Aplicativo" className="md:col-start-2 md:row-start-1 md:row-span-3">
+                </div>
+
+                <AccountSection label="Aplicativo">
                   <AccountRow
                     icon={<Bell size={18} />}
                     title="Avisos"
@@ -6434,7 +6509,7 @@ export default function App() {
                   />
                 </AccountSection>
 
-                <AccountSection>
+                <AccountSection className="md:hidden">
                   <AccountRow
                     icon={<LogOut size={18} />}
                     title="Sair do aplicativo"
@@ -6442,6 +6517,17 @@ export default function App() {
                     onClick={handleLogout}
                     danger
                   />
+                </AccountSection>
+
+                <AccountSection label="Atalhos do teclado" className="hidden md:block md:col-span-2">
+                  <div className="grid grid-cols-2 gap-x-8 gap-y-2.5 p-5">
+                    {SHORTCUTS.map(([keys, what]) => (
+                      <div key={what} className="flex items-center justify-between gap-3 text-[13px] font-normal text-slate-600 dark:text-[#D8D5F2]">
+                        <span>{what}</span>
+                        <kbd className="text-[11px] whitespace-nowrap rounded-md px-2 py-0.5 border border-slate-200 dark:border-white/[0.18] text-slate-500 dark:text-[#C0BCE2] bg-slate-50 dark:bg-white/[0.05]">{keys}</kbd>
+                      </div>
+                    ))}
+                  </div>
                 </AccountSection>
 
               </div>
@@ -6453,7 +6539,7 @@ export default function App() {
 
       {/* iOS Install Instructions */}
       <Dialog open={showIOSInstallHelp} onOpenChange={setShowIOSInstallHelp}>
-        <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+        <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
           <DialogHeader className="sr-only">
             <DialogTitle>Instalar no iPhone/iPad</DialogTitle>
             <DialogDescription>Passos para adicionar o app à tela de início</DialogDescription>
@@ -6464,7 +6550,7 @@ export default function App() {
             </div>
             <div className="space-y-1.5">
               <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Instalar no iPhone/iPad</h1>
-              <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+              <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                 O iOS não permite instalar apps direto pelo navegador. Siga os passos:
               </p>
             </div>
@@ -6482,70 +6568,70 @@ export default function App() {
 
       {/* Account Edit Dialog */}
       <Dialog open={isAccountEditOpen} onOpenChange={setIsAccountEditOpen}>
-        <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] max-h-[85vh] flex flex-col">
           <div className="p-6 pb-2 shrink-0">
             <DialogHeader>
               <DialogTitle className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Editar informações</DialogTitle>
-              <DialogDescription className="font-normal text-sm text-slate-400 dark:text-[#9D99BC] mt-1">Atualize seus dados de conta</DialogDescription>
+              <DialogDescription className="font-normal text-sm text-slate-400 dark:text-[#B4B0D8] mt-1">Atualize seus dados de conta</DialogDescription>
             </DialogHeader>
           </div>
           <div className="flex-1 overflow-y-auto p-6 space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Nome</Label>
+                <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Nome</Label>
                 <Input
-                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
+                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
                   value={editFirstName}
                   onChange={(e) => setEditFirstName(e.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Sobrenome</Label>
+                <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Sobrenome</Label>
                 <Input
-                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
+                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
                   value={editLastName}
                   onChange={(e) => setEditLastName(e.target.value)}
                 />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Usuário</Label>
+              <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Usuário</Label>
               <div className="relative">
-                <AtSign size={15} className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#7E7AAA]" />
+                <AtSign size={15} className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#9C98C8]" />
                 <Input
-                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-12 pr-6"
+                  className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-12 pr-6"
                   value={editUsername}
                   onChange={(e) => setEditUsername(e.target.value.trim().toLowerCase().replace(/[^a-z0-9_.]/g, ''))}
                 />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Apelido</Label>
+              <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Apelido</Label>
               <Input
                 placeholder="Como quer ser chamado no app"
-                className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
+                className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
                 value={editNickname}
                 onChange={(e) => setEditNickname(e.target.value)}
               />
             </div>
 
             <div className="pt-4 space-y-3">
-              <p className="text-xs font-medium tracking-widest text-slate-400 dark:text-[#9D99BC] ml-4">Trocar senha (opcional)</p>
+              <p className="text-xs font-medium tracking-widest text-slate-400 dark:text-[#B4B0D8] ml-4">Trocar senha (opcional)</p>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Nova senha</Label>
+                <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Nova senha</Label>
                 <div className="relative">
-                  <KeyRound size={15} className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#7E7AAA]" />
+                  <KeyRound size={15} className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-300 dark:text-[#9C98C8]" />
                   <Input
                     type={showEditPassword ? 'text' : 'password'}
                     placeholder="••••••••"
-                    className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-12 pr-12"
+                    className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm pl-12 pr-12"
                     value={editNewPassword}
                     onChange={(e) => setEditNewPassword(e.target.value)}
                   />
                   <button
                     type="button"
                     onClick={() => setShowEditPassword(v => !v)}
-                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#9D99BC] hover:text-primary transition-colors"
+                    className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#B4B0D8] hover:text-primary transition-colors"
                   >
                     {showEditPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
@@ -6553,11 +6639,11 @@ export default function App() {
               </div>
               {editNewPassword && (
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-4">Confirmar nova senha</Label>
+                  <Label className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-4">Confirmar nova senha</Label>
                   <Input
                     type={showEditPassword ? 'text' : 'password'}
                     placeholder="••••••••"
-                    className="h-14 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
+                    className="h-14 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 focus:bg-white dark:focus:bg-white/10 font-normal text-sm px-6"
                     value={editConfirmPassword}
                     onChange={(e) => setEditConfirmPassword(e.target.value)}
                   />
@@ -6577,7 +6663,7 @@ export default function App() {
             >
               Salvar alterações
             </button>
-            <button onClick={() => setIsAccountEditOpen(false)} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+            <button onClick={() => setIsAccountEditOpen(false)} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
               Cancelar
             </button>
           </div>
@@ -6585,7 +6671,7 @@ export default function App() {
       </Dialog>
 
       {/* Sidebar - Desktop */}
-      <aside className={cn("hidden md:flex flex-col fixed left-0 top-0 bottom-0 bg-card border-r border-slate-200/70 dark:border-white/10 z-50 transition-[width] duration-300", sidebarCollapsed ? "w-[72px] px-3 py-4" : "w-60 px-4 py-5")}>
+      <aside className={cn("hidden md:flex flex-col fixed left-0 top-0 bottom-0 bg-card border-r border-slate-200/70 dark:border-white/[0.15] z-50 transition-[width] duration-300", sidebarCollapsed ? "w-[72px] px-3 py-4" : "w-60 px-4 py-5")}>
         <div className={cn("flex items-center mb-6", sidebarCollapsed ? "flex-col gap-3" : "justify-between gap-2 px-1")}>
           <div className="flex items-center gap-3 min-w-0">
             <img src="/icon-192.png" alt="" className="w-10 h-10 rounded-xl object-cover shadow-soft shrink-0" />
@@ -6594,7 +6680,7 @@ export default function App() {
           <button
             type="button"
             onClick={toggleSidebar}
-            className="w-8 h-8 rounded-lg text-slate-400 dark:text-[#9D99BC] hover:bg-slate-100 dark:hover:bg-[#2A2755] hover:text-slate-600 flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-lg text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-slate-600 flex items-center justify-center shrink-0"
             aria-label={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
             title={sidebarCollapsed ? 'Expandir menu (Ctrl+B)' : 'Recolher menu (Ctrl+B)'}
           >
@@ -6637,50 +6723,47 @@ export default function App() {
           />
         </nav>
 
-        <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/10 space-y-1">
-          {!sidebarCollapsed && <p className="px-3.5 pb-1 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#7E7AAA]">Atalhos</p>}
+        <div className="mt-6 pt-4 border-t border-slate-100 dark:border-white/[0.15] space-y-1">
+          {!sidebarCollapsed && <p className="px-3.5 pb-1 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9C98C8]">Atalhos</p>}
           {(() => {
-            const sideBtn = "w-full flex items-center gap-3 h-10 rounded-xl text-slate-500 dark:text-[#A8A4CC] hover:bg-slate-100 dark:hover:bg-[#2A2755] hover:text-slate-700 dark:hover:text-[#EDEAF9] transition-colors text-[13px] font-normal " + (sidebarCollapsed ? "justify-center" : "px-3.5");
+            const sideBtn = "w-full flex items-center gap-3 h-10 rounded-xl text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-slate-700 dark:hover:text-[#EDEAF9] transition-colors text-[13px] font-normal " + (sidebarCollapsed ? "justify-center" : "px-3.5");
             const unread = notifications.filter(n => !n.read).length;
             return (
               <>
                 <button type="button" onClick={() => { setGlobalQuery(''); setGlobalIndex(0); setIsGlobalSearchOpen(true); }} className={sideBtn} aria-label="Buscar" title="Buscar (Ctrl+K ou /)">
                   <Search size={17} className="shrink-0" />
-                  {!sidebarCollapsed && <><span className="flex-1 text-left">Buscar</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#7E7AAA] border border-slate-200/70 dark:border-white/10 rounded px-1.5 py-0.5">Ctrl K</kbd></>}
+                  {!sidebarCollapsed && <><span className="flex-1 text-left">Buscar</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5">Ctrl K</kbd></>}
                 </button>
-                <button type="button" onClick={() => setIsBatchOpen(true)} className={sideBtn} aria-label="Lançar em lote" title="Lançar vários de uma vez">
+                <button type="button" onClick={() => setIsBatchOpen(true)} className={sideBtn} aria-label="Lançar em lote" title="Lançar vários de uma vez (Alt L)">
                   <Table2 size={17} className="shrink-0" />
-                  {!sidebarCollapsed && <span>Lançar em lote</span>}
+                  {!sidebarCollapsed && <><span className="flex-1 text-left">Lançar em lote</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">Alt L</kbd></>}
                 </button>
                 <Popover open={isNotificationsOpen && isDesktopView} onOpenChange={setIsNotificationsOpen}>
                   <PopoverTrigger
                     render={
-                      <button type="button" className={cn(sideBtn, "relative")} aria-label="Notificações" title="Notificações">
+                      <button type="button" className={cn(sideBtn, "relative")} aria-label="Notificações" title="Notificações (Alt N)">
                         <span className="relative shrink-0">
                           <Bell size={17} />
                           {unread > 0 && (
                             <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-400 text-white text-[9px] font-medium flex items-center justify-center">{unread}</span>
                           )}
                         </span>
-                        {!sidebarCollapsed && <span>Notificações</span>}
+                        {!sidebarCollapsed && <><span className="flex-1 text-left">Notificações</span><kbd className="text-[10px] font-normal text-slate-400 dark:text-[#9C98C8] border border-slate-200/70 dark:border-white/[0.15] rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">Alt N</kbd></>}
                       </button>
                     }
                   />
-                  <PopoverContent side="right" align="end" sideOffset={16} className="w-[420px] max-h-[min(640px,80vh)] p-0 gap-0 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#17153A] ring-1 ring-slate-200/70 dark:ring-white/10 overflow-hidden flex flex-col">
+                  <PopoverContent side="right" align="end" sideOffset={16} className="w-[420px] max-h-[min(640px,80vh)] p-0 gap-0 rounded-[1.5rem] border-none shadow-deep bg-[#F6F4FD] dark:bg-[#252257] ring-1 ring-slate-200/70 dark:ring-white/[0.15] overflow-hidden flex flex-col">
                     {notificationsPopoverBody}
                   </PopoverContent>
                 </Popover>
-                <button type="button" onClick={toggleHideValues} className={sideBtn} aria-label={hideValues ? 'Mostrar valores' : 'Esconder valores'} title={hideValues ? 'Mostrar valores' : 'Esconder valores'}>
-                  {hideValues ? <EyeOff size={17} className="shrink-0" /> : <Eye size={17} className="shrink-0" />}
-                  {!sidebarCollapsed && <span>{hideValues ? 'Mostrar valores' : 'Ocultar valores'}</span>}
-                </button>
               </>
             );
           })()}
         </div>
 
         <div className="mt-auto pt-4">
-          <button className={cn("w-full flex items-center gap-3 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#2A2755] transition-colors", sidebarCollapsed && "justify-center")} onClick={() => setIsProfileOpen(true)} title="Minha conta">
+          <div className={cn("flex items-center gap-1", sidebarCollapsed && "flex-col")}>
+          <button className={cn("flex-1 min-w-0 flex items-center gap-3 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#3B3874] transition-colors", sidebarCollapsed && "justify-center flex-none w-full")} onClick={() => setIsProfileOpen(true)} title="Minha conta">
             <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-white font-medium text-sm shrink-0 overflow-hidden">
               {userProfile?.photoURL ? (
                 <img src={userProfile.photoURL} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
@@ -6689,19 +6772,29 @@ export default function App() {
               )}
             </div>
             {!sidebarCollapsed && (
-              <p className="flex-1 min-w-0 text-left text-sm text-slate-500 dark:text-[#A8A4CC] font-normal truncate">
+              <p className="flex-1 min-w-0 text-left text-sm text-slate-500 dark:text-[#C0BCE2] font-normal truncate">
                 Oi, <span className="font-medium text-slate-800 dark:text-[#EDE9E3]">{userProfile?.nickname || user?.email?.split('@')[0] || 'de novo'}</span>!
               </p>
             )}
           </button>
+          <button
+            type="button"
+            onClick={toggleHideValues}
+            className={cn("w-10 h-10 rounded-xl shrink-0 flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-slate-700 dark:hover:text-[#EDEAF9] transition-colors", hideValues && "text-primary dark:text-primary")}
+            aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+            title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+          >
+            {hideValues ? <EyeOff size={17} /> : <Eye size={17} />}
+          </button>
+          </div>
           {!sidebarCollapsed && (
-            <p className="mt-2 text-center text-[10px] font-normal text-slate-300 dark:text-[#5E5A8A] select-none">Feito com carinho, por Edinho.</p>
+            <p className="mt-2 text-center text-[10px] font-normal text-slate-300 dark:text-[#7E7AB0] select-none">Feito com carinho, por Edinho.</p>
           )}
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 pt-4 md:p-10 md:pt-8 max-w-[1600px] w-full pb-48 md:pb-32 lg:pb-8 text-slate-400 dark:text-[#9D99BC]">
+      <main className="flex-1 p-6 pt-4 md:p-10 md:pt-8 max-w-[1600px] w-full pb-48 md:pb-32 lg:pb-8 text-slate-400 dark:text-[#B4B0D8]">
         {installBanner}
         <AnimatePresence mode="wait">
           {activeTab === 'visao-geral' && (
@@ -6718,10 +6811,10 @@ export default function App() {
                   <h2 className="text-3xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
                     Olá, {userProfile?.nickname || 'de novo'} 👋
                   </h2>
-                  <p className="text-slate-400 dark:text-[#9D99BC] font-normal text-sm mt-1">{monthLabel(currentDate)}</p>
+                  <p className="text-slate-400 dark:text-[#B4B0D8] font-normal text-sm mt-1">{monthLabel(currentDate)}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 bg-white dark:bg-[#211E4A] px-1.5 py-1.5 rounded-full shadow-soft">
+                  <div className="flex items-center gap-1 bg-white dark:bg-[#312E68] px-1.5 py-1.5 rounded-full shadow-soft">
                     <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full hover:bg-primary/10 text-primary transition-all active:scale-95" onClick={prevMonth}>
                       <ChevronLeft size={18} strokeWidth={3} />
                     </Button>
@@ -6744,7 +6837,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCurrentDate(new Date())}
-                      className="h-11 px-4 rounded-full bg-white dark:bg-[#211E4A] shadow-soft text-xs font-medium text-primary shrink-0"
+                      className="h-11 px-4 rounded-full bg-white dark:bg-[#312E68] shadow-soft text-xs font-medium text-primary shrink-0"
                     >
                       Hoje
                     </button>
@@ -6757,14 +6850,14 @@ export default function App() {
                 <div className="lg:col-span-12 lg:order-1 md:hidden">{mobileTopHeader}</div>
 
                 <div className="lg:col-span-5 lg:order-2 lg:self-end">
-                  <p className="md:hidden text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-tight mb-1">{monthLabel(currentDate)}</p>
+                  <p className="md:hidden text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-1">{monthLabel(currentDate)}</p>
                   <h1 className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Balanço do mês</h1>
                   <div className="flex items-center gap-3 mt-1 flex-wrap">
                     {(() => {
                       const [intPart, decPart] = Math.abs(homeBalance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
                       return (
                         <p className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
-                          {homeBalance < 0 && '-'}R$ {intPart}<span className="text-slate-300 dark:text-[#6A6594]">,{decPart}</span>
+                          {homeBalance < 0 && '-'}R$ {intPart}<span className="text-slate-300 dark:text-[#8985B8]">,{decPart}</span>
                         </p>
                       );
                     })()}
@@ -6780,9 +6873,9 @@ export default function App() {
                     role="switch"
                     aria-checked={onlyCompleted}
                     onClick={toggleOnlyCompleted}
-                    className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-[#A8A4CC]"
+                    className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-[#C0BCE2]"
                   >
-                    <span className={cn("w-9 h-5 rounded-full relative transition-colors shrink-0", onlyCompleted ? "bg-primary" : "bg-slate-200 dark:bg-[#423D78]")}>
+                    <span className={cn("w-9 h-5 rounded-full relative transition-colors shrink-0", onlyCompleted ? "bg-primary" : "bg-slate-200 dark:bg-[#57529A]")}>
                       <span className={cn("absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform", onlyCompleted && "translate-x-4")} />
                     </span>
                     Só concluídos
@@ -6795,13 +6888,13 @@ export default function App() {
                     const [ei, ed] = homeExpense.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
                     return (
                       <>
-                        <div className="bg-secondary dark:bg-[#211E4A] shadow-soft rounded-xl p-4 lg:p-6">
+                        <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4 lg:p-6">
                           <p className="text-sm font-normal text-emerald-600/70 dark:text-emerald-400/70 truncate">Receita</p>
                           <p className="text-2xl font-heading font-medium tracking-tighter text-emerald-600 dark:text-emerald-400 truncate mt-1">
                             R$ {ii}<span className="opacity-50 font-normal">,{id}</span>
                           </p>
                         </div>
-                        <div className="bg-secondary dark:bg-[#211E4A] shadow-soft rounded-xl p-4 lg:p-6">
+                        <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4 lg:p-6">
                           <p className="text-sm font-normal text-rose-500/70 dark:text-rose-400/70 truncate">Despesa</p>
                           <p className="text-2xl font-heading font-medium tracking-tighter text-rose-500 dark:text-rose-400 truncate mt-1">
                             R$ {ei}<span className="opacity-50 font-normal">,{ed}</span>
@@ -6813,20 +6906,20 @@ export default function App() {
                 </div>
 
                 {(() => {
-                  const thumbLabel = "text-[10px] font-normal text-slate-500 dark:text-[#A8A4CC] truncate w-14 text-center";
+                  const thumbLabel = "text-[10px] font-normal text-slate-500 dark:text-[#C0BCE2] truncate w-14 text-center";
                   const addButton = (onClick: () => void, label: string) => (
                     <button type="button" onClick={onClick} className="flex flex-col items-center gap-1.5 shrink-0" aria-label={label}>
-                      <span className="w-12 h-12 rounded-full border-2 border-dashed border-slate-200 dark:border-[#423D78] text-slate-400 dark:text-[#9D99BC] flex items-center justify-center">
+                      <span className="w-12 h-12 rounded-full border-2 border-dashed border-slate-200 dark:border-[#57529A] text-slate-400 dark:text-[#B4B0D8] flex items-center justify-center">
                         <Plus size={18} strokeWidth={2.5} />
                       </span>
                       <span className={thumbLabel}>Adicionar</span>
                     </button>
                   );
-                  const visiblePeople = sortPeopleByBalance(people.filter(p => p.visible !== false), currentDate);
+                  const visiblePeople = sortPeopleByBalance(people.filter(p => p.visible !== false && isPersonShownIn(p, currentDate)), currentDate);
                   return (
                     <div className="space-y-8 lg:space-y-6 lg:col-span-4 lg:order-5">
                       <div className="lg:bg-card lg:rounded-[1.5rem] lg:shadow-soft lg:p-5">
-                        <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-tight mb-3">Pessoas</p>
+                        <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-3">Pessoas</p>
                         <div className="flex items-start gap-3 overflow-x-auto scrollbar-hide pb-1 lg:flex-wrap lg:overflow-visible lg:gap-x-4 lg:gap-y-5">
                           {visiblePeople.map(p => {
                             const debt = getPersonMonthlyCharges(p.id, currentDate).balance;
@@ -6856,7 +6949,7 @@ export default function App() {
                       </div>
 
                       <div className="lg:bg-card lg:rounded-[1.5rem] lg:shadow-soft lg:p-5">
-                        <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-tight mb-3">Cartões</p>
+                        <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-3">Cartões</p>
                         <div className="flex items-start gap-3 overflow-x-auto scrollbar-hide pb-1 lg:flex-wrap lg:overflow-visible lg:gap-x-4 lg:gap-y-5">
                           {cards.map(c => (
                             <button
@@ -6921,7 +7014,7 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 gap-6 lg:col-span-8 lg:order-4">
-                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#211E4A] py-0 gap-0">
+                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
                   <CardContent className="px-5 py-4">
                     {(() => {
                       // Previsão integrada: saldo previsto do mês (pago ou não) no topo do gráfico.
@@ -6930,14 +7023,14 @@ export default function App() {
                         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 mb-2">
                           <div className="min-w-0">
                             <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Receitas x despesas</h3>
-                            <div className="flex items-center gap-3 mt-1 text-[10px] font-medium text-slate-400 dark:text-[#9D99BC]">
+                            <div className="flex items-center gap-3 mt-1 text-[10px] font-medium text-slate-400 dark:text-[#B4B0D8]">
                               <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#37D6A3]" />Receitas</span>
                               <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#FF6F61]" />Despesas</span>
                               <span className="flex items-center gap-1"><span className="w-3 border-t-2 border-dashed border-[#8A7FF5]" />Saldo</span>
                             </div>
                           </div>
                           <div className="min-w-0">
-                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC]">Previsto para o fim de {format(currentDate, 'MMMM', { locale: ptBR })}</p>
+                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">Previsto para o fim de {format(currentDate, 'MMMM', { locale: ptBR })}</p>
                             <p className={cn("text-base font-heading font-medium tracking-tight tabular-nums", projected >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>
                               {projected < 0 ? '-' : ''}R$ {Math.abs(projected).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </p>
@@ -6982,12 +7075,12 @@ export default function App() {
                   </CardContent>
                 </ShadcnCard>
 
-                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#211E4A] py-0 gap-0">
+                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
                   <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-start">
                     <div>
                     <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] mb-3">Principais categorias de despesas</h3>
                     {chartData.length === 0 ? (
-                      <p className="text-xs font-normal text-slate-300 dark:text-[#7E7AAA] py-16 text-center">Sem despesas neste mês.</p>
+                      <p className="text-xs font-normal text-slate-300 dark:text-[#9C98C8] py-16 text-center">Sem despesas neste mês.</p>
                     ) : (() => {
                       // Barra segmentada (a divisão do mês num relance) + ranking em
                       // barras horizontais: as 4 maiores categorias e "Outros".
@@ -7009,7 +7102,7 @@ export default function App() {
                         <div className="space-y-4">
                           <div>
                             <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{brl(total)}</p>
-                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">em despesas do mês · {sorted.length} {sorted.length === 1 ? 'categoria' : 'categorias'}</p>
+                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">em despesas do mês · {sorted.length} {sorted.length === 1 ? 'categoria' : 'categorias'}</p>
                           </div>
                           <div className="flex h-2.5 gap-[2px] rounded-full overflow-hidden" role="img" aria-label={groups.map(g => `${g.name} ${pct(g.value)}%`).join(', ')}>
                             {groups.map(g => (
@@ -7019,7 +7112,7 @@ export default function App() {
                           <div className="space-y-1.5">
                             {groups.map(g => (
                               <div key={g.name} className="flex items-center gap-3" title={`${g.name}: ${brl(g.value)} (${pct(g.value)}%)`}>
-                                <div className="relative flex-1 min-w-0 h-9 rounded-xl bg-slate-50 dark:bg-[#2A2755] overflow-hidden">
+                                <div className="relative flex-1 min-w-0 h-9 rounded-xl bg-slate-50 dark:bg-[#3B3874] overflow-hidden">
                                   <div
                                     className="absolute inset-y-0 left-0 rounded-xl"
                                     style={{ width: `${Math.max(6, (g.value / max) * 100)}%`, backgroundColor: `${g.color}40` }}
@@ -7031,7 +7124,7 @@ export default function App() {
                                 </div>
                                 <div className="text-right shrink-0 w-20">
                                   <p className="text-xs font-medium text-slate-800 dark:text-[#EDE9E3] tabular-nums">{brl(g.value)}</p>
-                                  <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] tabular-nums">{pct(g.value)}%</p>
+                                  <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] tabular-nums">{pct(g.value)}%</p>
                                 </div>
                               </div>
                             ))}
@@ -7051,10 +7144,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsCategoriasOpen(true)}
-                    className="w-full bg-slate-50 dark:bg-[#2A2755] rounded-2xl p-4 text-left flex items-center gap-4"
+                    className="w-full bg-slate-50 dark:bg-[#3B3874] rounded-2xl p-4 text-left flex items-center gap-4"
                   >
                     <span className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><PieChartIcon size={20} /></span>
-                    <span className="text-sm font-normal text-slate-500 dark:text-[#A8A4CC]">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui.</span>
+                    <span className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2]">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui.</span>
                   </button>
                 ) : (
                   <div className="grid gap-4">
@@ -7065,14 +7158,14 @@ export default function App() {
                         <div key={category.id} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{category.icon} {category.name}</span>
-                            <span className={cn("text-[11px] font-medium shrink-0", pct >= 1 ? "text-rose-500 dark:text-rose-400" : pct >= 0.8 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-[#9D99BC]")}>
+                            <span className={cn("text-[11px] font-medium shrink-0", pct >= 1 ? "text-rose-500 dark:text-rose-400" : pct >= 0.8 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-[#B4B0D8]")}>
                               {Math.round(pct * 100)}%
                             </span>
                           </div>
-                          <div className="h-2 rounded-full bg-slate-100 dark:bg-[#2A2755] overflow-hidden">
+                          <div className="h-2 rounded-full bg-slate-100 dark:bg-[#3B3874] overflow-hidden">
                             <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                           </div>
-                          <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC]">
+                          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
                             R$ {spent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} de R$ {budget.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             {' · '}{left >= 0 ? `restam R$ ${left.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `passou R$ ${(-left).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                           </p>
@@ -7099,15 +7192,16 @@ export default function App() {
             >
               <div className="space-y-5 lg:space-y-0 lg:col-span-12 lg:p-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-8 lg:gap-y-3">
                 {mobileTopHeader}
+                <div className="space-y-5 lg:space-y-0 lg:basis-full lg:flex lg:items-baseline lg:gap-8">
                 <h1 className="text-4xl lg:text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
                   Movimentações
                 </h1>
-                <div className="flex items-center gap-5">
+                <div className="flex items-center gap-5 lg:gap-1 lg:rounded-full lg:bg-slate-100/80 dark:lg:bg-[#3B3874] lg:p-1">
                   <button
                     onClick={() => setMovTab('movimentacoes')}
                     className={cn(
-                      "text-base transition-colors",
-                      movTab === 'movimentacoes' ? "font-medium text-slate-800 dark:text-[#EDE9E3]" : "font-normal text-slate-400 dark:text-[#7E7AAA]"
+                      "text-base transition-colors lg:text-sm lg:px-4 lg:py-1.5 lg:rounded-full",
+                      movTab === 'movimentacoes' ? "font-medium text-slate-800 dark:text-[#EDE9E3] lg:bg-white dark:lg:bg-[#4C4887] lg:shadow-sm" : "font-normal text-slate-400 dark:text-[#9C98C8] lg:hover:text-slate-600 dark:lg:hover:text-[#EDEAF9]"
                     )}
                   >
                     Tudo
@@ -7115,8 +7209,8 @@ export default function App() {
                   <button
                     onClick={() => setMovTab('apagar')}
                     className={cn(
-                      "text-base transition-colors",
-                      movTab === 'apagar' ? "font-medium text-slate-800 dark:text-[#EDE9E3]" : "font-normal text-slate-400 dark:text-[#7E7AAA]"
+                      "text-base transition-colors lg:text-sm lg:px-4 lg:py-1.5 lg:rounded-full",
+                      movTab === 'apagar' ? "font-medium text-slate-800 dark:text-[#EDE9E3] lg:bg-white dark:lg:bg-[#4C4887] lg:shadow-sm" : "font-normal text-slate-400 dark:text-[#9C98C8] lg:hover:text-slate-600 dark:lg:hover:text-[#EDEAF9]"
                     )}
                   >
                     A pagar
@@ -7124,24 +7218,25 @@ export default function App() {
                   <button
                     onClick={() => setMovTab('areceber')}
                     className={cn(
-                      "text-base transition-colors",
-                      movTab === 'areceber' ? "font-medium text-slate-800 dark:text-[#EDE9E3]" : "font-normal text-slate-400 dark:text-[#7E7AAA]"
+                      "text-base transition-colors lg:text-sm lg:px-4 lg:py-1.5 lg:rounded-full",
+                      movTab === 'areceber' ? "font-medium text-slate-800 dark:text-[#EDE9E3] lg:bg-white dark:lg:bg-[#4C4887] lg:shadow-sm" : "font-normal text-slate-400 dark:text-[#9C98C8] lg:hover:text-slate-600 dark:lg:hover:text-[#EDEAF9]"
                     )}
                   >
                     A receber
                   </button>
                 </div>
+                </div>
 
-                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="hidden lg:block lg:w-80" />
+                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="hidden lg:block lg:w-96" />
 
                 <div className="space-y-5 md:space-y-0 md:flex md:items-center md:gap-3 lg:ml-auto">
                 {movTab === 'movimentacoes' && (
-                  <div className="flex bg-slate-100 dark:bg-[#312D62] p-1 rounded-full shadow-inner w-fit">
+                  <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner w-fit">
                     <button
                       onClick={() => setMovStatusFilter('all')}
                       className={cn(
                         "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'all' ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]"
+                        movStatusFilter === 'all' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
                       )}
                     >
                       Tudo
@@ -7150,7 +7245,7 @@ export default function App() {
                       onClick={() => setMovStatusFilter('planned')}
                       className={cn(
                         "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'planned' ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]"
+                        movStatusFilter === 'planned' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
                       )}
                     >
                       Previsto
@@ -7159,7 +7254,7 @@ export default function App() {
                       onClick={() => setMovStatusFilter('actual')}
                       className={cn(
                         "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'actual' ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC]"
+                        movStatusFilter === 'actual' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
                       )}
                     >
                       Pago
@@ -7174,12 +7269,12 @@ export default function App() {
 
               <div className="hidden">
                 <div className="flex items-center gap-2 flex-1 relative">
-                  <div className="flex bg-slate-100 dark:bg-[#312D62] p-1 rounded-full shadow-inner">
+                  <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner">
                     <button 
                       onClick={() => setTransactionFilter('all')}
                       className={cn(
                         "px-6 py-2.5 rounded-full text-xs font-medium transition-all",
-                        transactionFilter === 'all' ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC] hover:text-slate-600 dark:hover:text-[#C5C1E5]"
+                        transactionFilter === 'all' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8] hover:text-slate-600 dark:hover:text-[#D8D5F2]"
                       )}
                     >
                       Todas
@@ -7188,7 +7283,7 @@ export default function App() {
                       onClick={() => setTransactionFilter('pending')}
                       className={cn(
                         "px-6 py-2.5 rounded-full text-xs font-medium transition-all",
-                        transactionFilter === 'pending' ? "bg-white dark:bg-[#211E4A] text-primary shadow-sm" : "text-slate-400 dark:text-[#9D99BC] hover:text-slate-600 dark:hover:text-[#C5C1E5]"
+                        transactionFilter === 'pending' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8] hover:text-slate-600 dark:hover:text-[#D8D5F2]"
                       )}
                     >
                       Pendentes
@@ -7198,19 +7293,19 @@ export default function App() {
                   <div className="ml-auto flex items-center gap-2">
                     <Popover>
                       <PopoverTrigger render={
-                        <Button variant="outline" className="h-11 w-11 p-0 border-none bg-slate-100/50 dark:bg-[#312D62]/50 hover:bg-slate-100 dark:hover:bg-[#312D62] rounded-xl shadow-sm">
+                        <Button variant="outline" className="h-11 w-11 p-0 border-none bg-slate-100/50 dark:bg-[#46427F]/50 hover:bg-slate-100 dark:hover:bg-[#46427F] rounded-xl shadow-sm">
                           <LayoutDashboard size={18} strokeWidth={3} className="text-primary" />
                         </Button>
                       } />
-                      <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#211E4A] z-50">
+                      <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#312E68] z-50">
                         <div className="space-y-3">
-                          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Agrupamento</Label>
+                          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Agrupamento</Label>
                           <div className="flex flex-col gap-2">
                             <button 
                               onClick={() => setGroupMode('date')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                groupMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                groupMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Agrupar por data
@@ -7219,7 +7314,7 @@ export default function App() {
                               onClick={() => setGroupMode('category')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                groupMode === 'category' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                groupMode === 'category' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Agrupar por categoria
@@ -7228,7 +7323,7 @@ export default function App() {
                               onClick={() => setGroupMode('person')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                groupMode === 'person' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                groupMode === 'person' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Agrupar por pessoa
@@ -7240,19 +7335,19 @@ export default function App() {
 
                     <Popover>
                       <PopoverTrigger render={
-                        <Button variant="outline" className="h-11 w-11 p-0 border-none bg-slate-100/50 dark:bg-[#312D62]/50 hover:bg-slate-100 dark:hover:bg-[#312D62] rounded-xl shadow-sm">
+                        <Button variant="outline" className="h-11 w-11 p-0 border-none bg-slate-100/50 dark:bg-[#46427F]/50 hover:bg-slate-100 dark:hover:bg-[#46427F] rounded-xl shadow-sm">
                           <ArrowUpDown size={18} strokeWidth={3} className="text-primary" />
                         </Button>
                       } />
-                      <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#211E4A] z-50">
+                      <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#312E68] z-50">
                         <div className="space-y-3">
-                          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Ordenamento</Label>
+                          <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Ordenamento</Label>
                           <div className="flex flex-col gap-2">
                             <button 
                               onClick={() => setSortMode('date')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                sortMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                sortMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Por data (mais antigos primeiro)
@@ -7261,7 +7356,7 @@ export default function App() {
                               onClick={() => setSortMode('min')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                sortMode === 'min' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                sortMode === 'min' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Menor valor
@@ -7270,7 +7365,7 @@ export default function App() {
                               onClick={() => setSortMode('max')}
                               className={cn(
                                 "w-full py-3 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                                sortMode === 'max' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                sortMode === 'max' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                               )}
                             >
                               Maior valor
@@ -7282,10 +7377,10 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex-1 bg-white dark:bg-[#211E4A] px-6 py-4 rounded-[1.75rem] border border-white dark:border-[#211E4A] shadow-soft flex justify-between items-center relative overflow-hidden">
+                <div className="flex-1 bg-white dark:bg-[#312E68] px-6 py-4 rounded-[1.75rem] border border-white dark:border-[#312E68] shadow-soft flex justify-between items-center relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-32 h-32 bg-primary/2 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-125 duration-700"></div>
                   <div>
-                    <p className="text-[9px] font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest opacity-60">Total</p>
+                    <p className="text-[9px] font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest opacity-60">Total</p>
                     <p className={cn(
                       "text-lg font-heading font-bold tracking-tighter",
                       activeTab === 'receitas' ? "text-emerald-500" : "text-rose-400"
@@ -7293,9 +7388,9 @@ export default function App() {
                       R$ {(activeTab === 'receitas' ? stats.incomeTotal : stats.expenseTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                   </div>
-                  <div className="w-px h-8 bg-slate-100 dark:bg-[#312D62] mx-2" />
+                  <div className="w-px h-8 bg-slate-100 dark:bg-[#46427F] mx-2" />
                   <div className="text-right">
-                    <p className="text-[9px] font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest opacity-60">Pendente</p>
+                    <p className="text-[9px] font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest opacity-60">Pendente</p>
                     <p className={cn(
                       "text-lg font-heading font-bold tracking-tighter",
                       activeTab === 'receitas' ? "text-emerald-500" : "text-rose-400"
@@ -7311,7 +7406,7 @@ export default function App() {
                 {movTab === 'movimentacoes' && (
                   <>
                     <div className="grid grid-cols-2 gap-3 lg:hidden">
-                      <div className="bg-secondary dark:bg-[#211E4A] shadow-soft rounded-xl p-4">
+                      <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4">
                         <p className="text-sm font-normal text-emerald-600/70 dark:text-emerald-400/70 truncate">Receita</p>
                         {(() => {
                           const [i, d] = (movStatusFilter === 'actual' ? stats.incomeActual : movStatusFilter === 'planned' ? stats.incomePlanned : stats.incomeTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
@@ -7322,7 +7417,7 @@ export default function App() {
                           );
                         })()}
                       </div>
-                      <div className="bg-secondary dark:bg-[#211E4A] shadow-soft rounded-xl p-4">
+                      <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4">
                         <p className="text-sm font-normal text-rose-500/70 dark:text-rose-400/70 truncate">Despesa</p>
                         {(() => {
                           const [i, d] = (movStatusFilter === 'actual' ? stats.expensesActual : movStatusFilter === 'planned' ? stats.expensesPlanned : stats.expenseTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
@@ -7356,13 +7451,13 @@ export default function App() {
                           );
                         };
                         if (filtered.length === 0) {
-                          return <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA] text-center py-12">Nenhuma movimentação neste mês.</p>;
+                          return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Nenhuma movimentação neste mês.</p>;
                         }
                         // Em cima o que ainda está previsto; embaixo o que já foi pago/recebido.
                         const planned = filtered.filter(t => t.status === 'planned');
                         const done = filtered.filter(t => t.status !== 'planned');
                         const heading = (label: string, count: number) => (
-                          <p className="text-[11px] font-medium text-slate-400 dark:text-[#9D99BC] tracking-wider ml-2 pt-1">{label} · {count}</p>
+                          <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] tracking-wider ml-2 pt-1">{label} · {count}</p>
                         );
                         return (
                           <div className="space-y-6">
@@ -7400,14 +7495,14 @@ export default function App() {
                     if (d < 0) return { label: `Atrasado há ${-d} ${-d === 1 ? 'dia' : 'dias'}`, cls: "bg-rose-50 dark:bg-rose-500/10 text-rose-500 dark:text-rose-400" };
                     if (d === 0) return { label: isPay ? 'Vence hoje' : 'Hoje', cls: "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400" };
                     if (d === 1) return { label: isPay ? 'Vence amanhã' : 'Amanhã', cls: "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400" };
-                    return { label: `${format(parseISO(t.date), "dd 'de' MMM", { locale: ptBR })} · em ${d} dias`, cls: "bg-slate-100 dark:bg-[#312D62] text-slate-500 dark:text-[#A8A4CC]" };
+                    return { label: `${format(parseISO(t.date), "dd 'de' MMM", { locale: ptBR })} · em ${d} dias`, cls: "bg-slate-100 dark:bg-[#46427F] text-slate-500 dark:text-[#C0BCE2]" };
                   };
                   return (
                     <div className="space-y-3">
                       {list.length > 0 && (
                         <div className="flex items-end justify-between px-2 pb-1">
                           <div>
-                            <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">{isPay ? 'Total a pagar' : 'Total a receber'} · {list.length} {list.length === 1 ? 'item' : 'itens'}</p>
+                            <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">{isPay ? 'Total a pagar' : 'Total a receber'} · {list.length} {list.length === 1 ? 'item' : 'itens'}</p>
                             <p className={cn("text-2xl font-heading font-medium tracking-tighter", isPay ? "text-rose-400" : "text-emerald-500")}>{brl(total)}</p>
                           </div>
                           {overdue.length > 0 && (
@@ -7418,11 +7513,11 @@ export default function App() {
                         </div>
                       )}
                       {list.length === 0 ? (
-                        <div className="border border-dashed border-slate-200/70 dark:border-white/10 rounded-[1.75rem] p-10 text-center space-y-2">
+                        <div className="border border-dashed border-slate-200/70 dark:border-white/[0.15] rounded-[1.75rem] p-10 text-center space-y-2">
                           <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
                             <Check size={22} strokeWidth={2.5} />
                           </div>
-                          <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC]">
+                          <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">
                             {isPay ? 'Nada pendente para pagar neste mês.' : 'Nada pendente para receber neste mês.'}
                           </p>
                         </div>
@@ -7442,7 +7537,7 @@ export default function App() {
                               role="button"
                               tabIndex={0}
                               onClick={() => handleTransactionClick(t)}
-                              className="border border-slate-200/70 dark:border-white/10 rounded-[1.5rem] p-4 space-y-3 cursor-pointer active:scale-[0.99] transition-transform"
+                              className="border border-slate-200/70 dark:border-white/[0.15] rounded-[1.5rem] p-4 space-y-3 cursor-pointer active:scale-[0.99] transition-transform"
                             >
                               <div className="flex items-center gap-3">
                                 {billPerson ? (
@@ -7458,7 +7553,7 @@ export default function App() {
                                 )}
                                 <div className="flex-1 min-w-0">
                                   <p className="text-[15px] font-medium text-slate-800 dark:text-[#EDEAF9] tracking-tight truncate">{t.description}</p>
-                                  <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] truncate">{meta}</p>
+                                  <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] truncate">{meta}</p>
                                 </div>
                                 <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap text-base shrink-0", isPay ? "text-rose-400" : "text-emerald-500")}>
                                   {brl(t.amount)}
@@ -7495,32 +7590,58 @@ export default function App() {
                   const pay = movimentacoesLists.aPagar;
                   const receive = movimentacoesLists.aReceber;
                   const sum = (list: Transaction[]) => list.reduce((acc, t) => acc + t.amount, 0);
-                  const tile = (label: string, value: number, tone: string, sub?: string, onClick?: () => void, active?: boolean) => (
+                  const total = homeIncome + homeExpense;
+                  const incomePct = total > 0 ? Math.round((homeIncome / total) * 100) : 50;
+                  const listRow = (label: string, hint: string, value: number, count: number, icon: React.ReactNode, iconTone: string, valueTone: string, onClick: () => void, active: boolean) => (
                     <button
                       type="button"
                       onClick={onClick}
-                      disabled={!onClick}
                       className={cn(
-                        "w-full text-left bg-card rounded-[1.5rem] shadow-soft p-5 transition-all",
-                        onClick && "hover:shadow-deep",
-                        active && "ring-2 ring-primary"
+                        "w-full flex items-center gap-3.5 text-left rounded-2xl px-3.5 py-3 transition-all",
+                        active ? "bg-primary/10 ring-1 ring-primary/40" : "hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                       )}
                     >
-                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">{label}</p>
-                      <p className={cn("text-2xl font-heading font-medium tracking-tighter mt-1 tabular-nums", tone)}>{brl(value)}</p>
-                      {sub && <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] mt-1">{sub}</p>}
+                      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center shrink-0", iconTone)}>{icon}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className={cn("block text-sm font-medium", active ? "text-primary" : "text-slate-700 dark:text-[#EDEAF9]")}>{label}</span>
+                        <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">{count === 0 ? 'Nada pendente' : `${count} ${count === 1 ? hint : hint.replace('item', 'itens').replace('pendente', 'pendentes')}`}</span>
+                      </span>
+                      <span className={cn("text-base font-heading font-medium tabular-nums shrink-0", valueTone)}>{brl(value)}</span>
                     </button>
                   );
                   return (
                     <>
-                      <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-tight ml-1">{monthLabel(currentDate)}</p>
-                      <div className="grid grid-cols-2 gap-3">
-                        {tile('Receitas', homeIncome, 'text-emerald-600 dark:text-emerald-400')}
-                        {tile('Despesas', homeExpense, 'text-rose-500 dark:text-rose-400')}
+                      <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight ml-1">{monthLabel(currentDate)}</p>
+                      <button
+                        type="button"
+                        onClick={() => setMovTab('movimentacoes')}
+                        className={cn("w-full text-left bg-card rounded-[1.5rem] shadow-soft p-5 transition-all hover:shadow-deep", movTab === 'movimentacoes' && "ring-2 ring-primary")}
+                      >
+                        <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Saldo do mês <span className="opacity-70">· {onlyCompleted ? 'só concluídos' : 'previsto, pago ou não'}</span></p>
+                        <p className={cn("text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums", homeBalance >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>
+                          {homeBalance < 0 ? '-' : ''}{brl(Math.abs(homeBalance))}
+                        </p>
+                        <div className="mt-4 h-2 rounded-full overflow-hidden flex bg-slate-100 dark:bg-[#46427F]" aria-hidden="true">
+                          {total > 0 && <>
+                            <div className="h-full bg-emerald-400" style={{ width: `${incomePct}%` }} />
+                            <div className="h-full bg-rose-400" style={{ width: `${100 - incomePct}%` }} />
+                          </>}
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                          <div>
+                            <p className="flex items-center gap-1.5 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />Receitas</p>
+                            <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">{brl(homeIncome)}</p>
+                          </div>
+                          <div>
+                            <p className="flex items-center gap-1.5 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]"><span className="w-1.5 h-1.5 rounded-full bg-rose-400" />Despesas</p>
+                            <p className="text-sm font-medium text-rose-500 dark:text-rose-400 tabular-nums mt-0.5">{brl(homeExpense)}</p>
+                          </div>
+                        </div>
+                      </button>
+                      <div className="bg-card rounded-[1.5rem] shadow-soft p-2 space-y-1">
+                        {listRow('A pagar', 'item pendente', sum(pay), pay.length, <ArrowUpCircle size={20} />, 'bg-rose-50 dark:bg-rose-500/15 text-rose-500 dark:text-rose-300', 'text-slate-800 dark:text-[#EDE9E3]', () => setMovTab('apagar'), movTab === 'apagar')}
+                        {listRow('A receber', 'item pendente', sum(receive), receive.length, <ArrowDownCircle size={20} />, 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300', 'text-slate-800 dark:text-[#EDE9E3]', () => setMovTab('areceber'), movTab === 'areceber')}
                       </div>
-                      {tile('A pagar', sum(pay), 'text-slate-800 dark:text-[#EDE9E3]', `${pay.length} ${pay.length === 1 ? 'item pendente' : 'itens pendentes'}`, () => setMovTab('apagar'), movTab === 'apagar')}
-                      {tile('A receber', sum(receive), 'text-slate-800 dark:text-[#EDE9E3]', `${receive.length} ${receive.length === 1 ? 'item pendente' : 'itens pendentes'}`, () => setMovTab('areceber'), movTab === 'areceber')}
-                      {tile('Saldo do mês', homeBalance, homeBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400', onlyCompleted ? 'Só concluídos' : 'Previsto, pago ou não', () => setMovTab('movimentacoes'), movTab === 'movimentacoes')}
                     </>
                   );
                 })()}
@@ -7530,11 +7651,11 @@ export default function App() {
                 <div key={date} className="space-y-4">
                   <div className={cn("flex items-center gap-3 ml-2 group", groupIndex > 0 && "md:hidden")}>
                     <div className="w-1.5 h-6 rounded-full bg-primary/20 group-hover:bg-primary transition-colors"></div>
-                    <h3 className="text-sm font-medium tracking-tight text-slate-400 dark:text-[#9D99BC] lowercase first-letter:uppercase">
+                    <h3 className="text-sm font-medium tracking-tight text-slate-400 dark:text-[#B4B0D8] lowercase first-letter:uppercase">
                       {sortMode !== 'date' || groupMode === 'category' || groupMode === 'person' || activeTab === 'visao-geral' ? date : format(parseISO(date), "EEEE, dd 'de' MMMM", { locale: ptBR })}
                     </h3>
                   </div>
-                  <ShadcnCard className="border-none shadow-none md:shadow-soft rounded-[1.25rem] md:rounded-2xl overflow-visible md:overflow-hidden py-0 md:py-4 bg-transparent md:bg-white dark:bg-transparent md:dark:bg-[#211E4A]">
+                  <ShadcnCard className="border-none shadow-none md:shadow-soft rounded-[1.25rem] md:rounded-2xl overflow-visible md:overflow-hidden py-0 md:py-4 bg-transparent md:bg-white dark:bg-transparent md:dark:bg-[#312E68]">
                     {/* Mobile: card list */}
                     <div className="md:hidden space-y-2">
                       {items.map(t => {
@@ -7559,14 +7680,14 @@ export default function App() {
                     {/* Desktop: table */}
                     <Table className="hidden md:table">
                       <TableHeader>
-                        <TableRow className="hover:bg-transparent border-slate-100 dark:border-[#37336A]">
+                        <TableRow className="hover:bg-transparent border-slate-100 dark:border-[#4C4887]">
                           <TableHead className="w-10 pl-6"></TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Data</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Descrição</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Categoria</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Pessoa</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Status</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] text-right pr-6">Valor</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Data</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Descrição</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Categoria</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Pessoa</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Status</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] text-right pr-6">Valor</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -7578,7 +7699,7 @@ export default function App() {
                             <TableRow
                               key={t.id}
                               onClick={() => handleTransactionClick(t)}
-                              className="cursor-pointer border-slate-50 dark:border-[#312D62] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                              className="cursor-pointer border-slate-50 dark:border-[#46427F] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                             >
                               <TableCell className="pl-6">
                                 {t.status === 'actual' ? (
@@ -7590,25 +7711,25 @@ export default function App() {
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); handleQuickConfirm(t); }}
                                     title={t.type === 'income' ? 'Marcar como recebido' : 'Marcar como pago'}
-                                    className="w-5 h-5 rounded-full border-2 border-slate-200 dark:border-[#423D78] hover:border-primary hover:bg-primary/10 active:scale-90 transition-all flex items-center justify-center text-transparent hover:text-primary"
+                                    className="w-5 h-5 rounded-full border-2 border-slate-200 dark:border-[#57529A] hover:border-primary hover:bg-primary/10 active:scale-90 transition-all flex items-center justify-center text-transparent hover:text-primary"
                                   >
                                     <CheckCircle2 size={14} strokeWidth={3} />
                                   </button>
                                 )}
                               </TableCell>
-                              <TableCell className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">{format(parseISO(t.date), 'dd/MM/yyyy')}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">{format(parseISO(t.date), 'dd/MM/yyyy')}</TableCell>
                               <TableCell className="font-normal text-slate-700 dark:text-[#EDEAF9] max-w-xs truncate">
                                 <span className="flex items-center gap-2">
                                   {t.description}
                                   {card && <Badge variant="outline" className="rounded-md text-[9px] border-none px-2 h-4 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 font-medium shrink-0">{card.name}</Badge>}
                                 </span>
                               </TableCell>
-                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC]">{t.category}</TableCell>
-                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC]">{person?.name || '—'}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">{t.category}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">{person?.name || '—'}</TableCell>
                               <TableCell>
                                 <Badge variant="outline" className={cn(
                                   "rounded-md text-[9px] border-none px-2 h-5 font-medium",
-                                  t.status === 'actual' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-[#312D62] text-slate-400 dark:text-[#9D99BC]"
+                                  t.status === 'actual' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-[#46427F] text-slate-400 dark:text-[#B4B0D8]"
                                 )}>
                                   {t.status === 'actual' ? 'Confirmado' : 'Planejado'}
                                 </Badge>
@@ -7640,7 +7761,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-6 pb-32"
+              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4"
             >
               {!showCardForm && floatingMonthPicker}
               <div className="space-y-5">
@@ -7653,14 +7774,14 @@ export default function App() {
                 )}
               </div>
 
-              <div className="space-y-6">
+              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
                 {showCardForm ? (
                   <div className="space-y-4 lg:max-w-xl">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => { setShowCardForm(false); setEditingCard(null); }}
-                        className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5] shrink-0"
+                        className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2] shrink-0"
                       >
                         <ChevronLeft size={20} />
                       </button>
@@ -7670,19 +7791,19 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Nome do cartão</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Nome do cartão</Label>
                         <Input
                           placeholder="Ex: Nubank"
-                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm shadow-sm"
+                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm shadow-sm"
                           value={newCardName || ''}
                           onChange={(e) => setNewCardName(e.target.value)}
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Limite</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Limite</Label>
                         <Input
                           placeholder="0,00"
-                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#2A2755] font-medium text-sm px-4 shadow-sm"
+                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#3B3874] font-medium text-sm px-4 shadow-sm"
                           inputMode="decimal"
                           value={limitInput || ''}
                           onChange={(e) => setLimitInput(maskCurrency(e.target.value))}
@@ -7691,28 +7812,28 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Fechamento</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Fechamento</Label>
                         <Input
                           type="number"
                           placeholder="1"
-                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm shadow-sm"
+                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm shadow-sm"
                           value={newCardClosingDay || ''}
                           onChange={(e) => setNewCardClosingDay(e.target.value)}
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Vencimento</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Vencimento</Label>
                         <Input
                           type="number"
                           placeholder="10"
-                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#2A2755] font-normal text-sm shadow-sm"
+                          className="h-11 rounded-xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm shadow-sm"
                           value={newCardDueDay || ''}
                           onChange={(e) => setNewCardDueDay(e.target.value)}
                         />
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Visual do cartão</Label>
+                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Visual do cartão</Label>
                       <div
                         className="rounded-[1.75rem] h-24 shadow-sm flex items-end p-4 transition-colors duration-300 relative overflow-hidden"
                         style={{ backgroundColor: newCardColor }}
@@ -7722,7 +7843,7 @@ export default function App() {
                         </svg>
                         <span className="text-white font-medium text-sm drop-shadow-sm truncate relative z-10">{newCardName || 'Novo cartão'}</span>
                       </div>
-                      <div className="grid grid-cols-6 gap-2 bg-slate-50 dark:bg-[#2A2755] p-3 rounded-2xl shadow-sm">
+                      <div className="grid grid-cols-6 gap-2 bg-slate-50 dark:bg-[#3B3874] p-3 rounded-2xl shadow-sm">
                         {CARD_COLOR_PRESETS.map(color => (
                           <button
                             key={color}
@@ -7742,7 +7863,7 @@ export default function App() {
                           onClick={() => colorInputRef.current?.click()}
                           className={cn(
                             "aspect-square rounded-xl border-2 border-dashed flex items-center justify-center transition-all",
-                            !CARD_COLOR_PRESETS.includes(newCardColor) ? "border-primary text-primary ring-2 ring-offset-2 ring-primary" : "border-slate-200 dark:border-[#423D78] text-slate-400 dark:text-[#9D99BC] hover:border-primary hover:text-primary"
+                            !CARD_COLOR_PRESETS.includes(newCardColor) ? "border-primary text-primary ring-2 ring-offset-2 ring-primary" : "border-slate-200 dark:border-[#57529A] text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary"
                           )}
                           style={{ backgroundColor: !CARD_COLOR_PRESETS.includes(newCardColor) ? newCardColor : undefined }}
                         >
@@ -7766,8 +7887,8 @@ export default function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-10 lg:items-start">
-                  <div className="space-y-6 lg:sticky lg:top-8 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5">
+                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-10 lg:items-stretch lg:h-full lg:grid-rows-[minmax(0,1fr)]">
+                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5 lg:pb-24">
                     <div
                       ref={cardsCarouselRef}
                       onScroll={handleCardsCarouselScroll}
@@ -7775,7 +7896,7 @@ export default function App() {
                       className="flex gap-4 overflow-x-auto snap-x snap-mandatory scrollbar-hide -mx-6 px-6 pt-1 pb-10 -mb-8 cursor-grab lg:flex-col lg:overflow-visible lg:snap-none lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:mb-0 lg:cursor-default"
                     >
                       {cards.map(card => (
-                        <div key={card.id} className={cn("w-[280px] shrink-0 snap-center lg:w-full rounded-[1.9rem] transition-shadow", (selectedCard || cards[0]?.id) === card.id && "lg:ring-2 lg:ring-primary lg:ring-offset-4 lg:ring-offset-[#F6F4FD] dark:lg:ring-offset-[#17153A]")}>
+                        <div key={card.id} className={cn("w-[280px] shrink-0 snap-center lg:w-full rounded-[1.9rem] transition-shadow", (selectedCard || cards[0]?.id) === card.id && "lg:ring-2 lg:ring-primary lg:ring-offset-4 lg:ring-offset-[#F6F4FD] dark:lg:ring-offset-[#252257]")}>
                           <div
                             onClick={() => setSelectedCard(card.id)}
                             role="button"
@@ -7832,9 +7953,9 @@ export default function App() {
                             setNewCardColor('#8A7FF5');
                             setShowCardForm(true);
                           }}
-                          className="w-full h-44 lg:h-24 rounded-[1.75rem] border-2 border-dashed border-slate-200 dark:border-[#423D78] flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-[#9D99BC] hover:border-primary hover:text-primary transition-all"
+                          className="w-full h-44 lg:h-24 rounded-[1.75rem] border-2 border-dashed border-slate-200 dark:border-[#57529A] flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary transition-all"
                         >
-                          <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-[#312D62] flex items-center justify-center">
+                          <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-[#46427F] flex items-center justify-center">
                             <Plus size={20} strokeWidth={2.5} />
                           </div>
                           <span className="text-sm font-medium">Adicionar cartão</span>
@@ -7849,7 +7970,7 @@ export default function App() {
                             key={card.id}
                             className={cn(
                               "h-1.5 rounded-full transition-all",
-                              (selectedCard || cards[0].id) === card.id ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#423D78]"
+                              (selectedCard || cards[0].id) === card.id ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#57529A]"
                             )}
                           />
                         ))}
@@ -7857,7 +7978,7 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0">
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pb-24 lg:pr-2">
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
@@ -7866,7 +7987,7 @@ export default function App() {
                       return (
                         <>
                           <div className="space-y-3">
-                            <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-2 tracking-widest">Evolução da fatura</p>
+                            <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 tracking-widest">Evolução da fatura</p>
                             <div className="bg-card rounded-[1.75rem] shadow-soft p-5 pb-2 overflow-hidden">
                               <div ref={billChartScrollRef} className="overflow-x-auto scrollbar-hide" style={{ scrollBehavior: 'smooth' }}>
                                 <ComposedChart key={`${activeCard.id}-${cardBillHistory.length}`} width={cardBillHistory.length * CHART_BAR_WIDTH} height={130} data={cardBillHistory}>
@@ -7913,7 +8034,7 @@ export default function App() {
                                 <>
                                   <div className="flex items-center justify-between ml-2 gap-3">
                                     <div className="flex items-center gap-2 min-w-0">
-                                      <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest shrink-0">
+                                      <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest shrink-0">
                                         Fatura de {format(selectedBillDate, "MMMM", { locale: ptBR })}
                                       </p>
                                       <span className={cn(
@@ -7931,7 +8052,7 @@ export default function App() {
                                         type="button"
                                         onClick={openRefund}
                                         title="Registrar um estorno: abate o valor da fatura"
-                                        className="h-9 px-3.5 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary font-medium text-xs active:scale-95 transition-all flex items-center gap-1.5"
+                                        className="h-9 px-3.5 rounded-full bg-white dark:bg-[#312E68] border border-slate-200/70 dark:border-white/[0.15] text-slate-600 dark:text-[#D8D5F2] hover:border-primary hover:text-primary font-medium text-xs active:scale-95 transition-all flex items-center gap-1.5"
                                       >
                                         <Undo2 size={13} strokeWidth={2.5} /> Estorno
                                       </button>
@@ -7951,7 +8072,7 @@ export default function App() {
                                       {brl(billPaid && paidAmount > 0 ? paidAmount : billTotal)}
                                     </p>
                                     {billPaid && paidAmount > 0 && (
-                                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5">
+                                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                         Valor pago · compras registradas: {brl(billTotal)}
                                       </p>
                                     )}
@@ -7961,7 +8082,7 @@ export default function App() {
                                       </p>
                                     )}
                                     {billPaid && diff < -0.005 && (
-                                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-1.5 leading-relaxed">
+                                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-1.5 leading-relaxed">
                                         Pago {brl(-diff)} a menos que a soma das compras registradas.
                                       </p>
                                     )}
@@ -7974,11 +8095,11 @@ export default function App() {
                                   )}
                                   {cardBillItems.length === 0 ? (
                                     <div className="bg-card rounded-[1.75rem] shadow-soft p-8 text-center">
-                                      <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA]">Nenhuma compra nesta fatura.</p>
+                                      <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8]">Nenhuma compra nesta fatura.</p>
                                     </div>
                                   ) : visibleItems.length === 0 ? (
                                     <div className="bg-card rounded-[1.75rem] shadow-soft p-8 text-center">
-                                      <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA]">Nenhuma compra encontrada.</p>
+                                      <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8]">Nenhuma compra encontrada.</p>
                                     </div>
                                   ) : (
                                     <div className="space-y-2">
@@ -7990,7 +8111,7 @@ export default function App() {
                                           <React.Fragment key={t.id}>
                                             {showDay && (
                                               <div className={cn("flex items-center gap-3 px-2", idx > 0 && "pt-3")}>
-                                                <span className="text-[11px] font-medium text-slate-400 dark:text-[#9D99BC] inline-block first-letter:uppercase whitespace-nowrap">
+                                                <span className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] inline-block first-letter:uppercase whitespace-nowrap">
                                                   {format(parseISO(day), "EEE, dd 'de' MMM", { locale: ptBR })}
                                                 </span>
                                                 <span className="h-px flex-1 bg-slate-200/70 dark:bg-white/10" />
@@ -8027,7 +8148,7 @@ export default function App() {
                     onClick={() => setSelectedCard(null)}
                     className={cn(
                       "px-5 py-2.5 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0",
-                      !selectedCard ? "bg-primary text-white scale-105" : "bg-card text-slate-400 dark:text-[#9D99BC] hover:bg-slate-50 dark:hover:bg-[#2A2755] shadow-soft"
+                      !selectedCard ? "bg-primary text-white scale-105" : "bg-card text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-50 dark:hover:bg-[#3B3874] shadow-soft"
                     )}
                   >
                     Meus Cartões
@@ -8038,7 +8159,7 @@ export default function App() {
                       onClick={() => setSelectedCard(card.id)}
                       className={cn(
                         "px-5 py-2.5 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0",
-                        selectedCard === card.id ? "text-white scale-105" : "bg-card text-slate-400 dark:text-[#9D99BC] hover:bg-slate-50 dark:hover:bg-[#2A2755] shadow-soft"
+                        selectedCard === card.id ? "text-white scale-105" : "bg-card text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-50 dark:hover:bg-[#3B3874] shadow-soft"
                       )}
                       style={{ 
                         backgroundColor: selectedCard === card.id ? card.color : undefined,
@@ -8050,22 +8171,22 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2 pl-2 shrink-0 border-l border-slate-100/50 dark:border-[#37336A]/50">
+                <div className="flex items-center gap-2 pl-2 shrink-0 border-l border-slate-100/50 dark:border-[#4C4887]/50">
                   <Popover>
                     <PopoverTrigger render={
-                      <Button variant="outline" className="h-10 w-10 p-0 border-none bg-slate-100/50 dark:bg-[#312D62]/50 hover:bg-slate-100 dark:hover:bg-[#312D62] rounded-xl transition-all active:scale-95">
+                      <Button variant="outline" className="h-10 w-10 p-0 border-none bg-slate-100/50 dark:bg-[#46427F]/50 hover:bg-slate-100 dark:hover:bg-[#46427F] rounded-xl transition-all active:scale-95">
                         <ArrowUpDown size={16} strokeWidth={3} className="text-primary" />
                       </Button>
                     } />
-                    <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#211E4A] z-50">
+                    <PopoverContent className="w-64 p-5 rounded-[2rem] border-none shadow-deep bg-white dark:bg-[#312E68] z-50">
                       <div className="space-y-3">
-                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Ordenamento</Label>
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Ordenamento</Label>
                         <div className="flex flex-col gap-2">
                           <button 
                             onClick={() => setSortMode('date')}
                             className={cn(
                               "w-full py-3.5 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                              sortMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                              sortMode === 'date' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                             )}
                           >
                             Por data (mais antigos primeiro)
@@ -8074,7 +8195,7 @@ export default function App() {
                             onClick={() => setSortMode('min')}
                             className={cn(
                               "w-full py-3.5 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                              sortMode === 'min' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                              sortMode === 'min' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                             )}
                           >
                             Menor valor
@@ -8083,7 +8204,7 @@ export default function App() {
                             onClick={() => setSortMode('max')}
                             className={cn(
                               "w-full py-3.5 px-4 rounded-xl text-xs font-normal text-left transition-all",
-                              sortMode === 'max' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#C5C1E5] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                              sortMode === 'max' ? "bg-primary/10 text-primary" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                             )}
                           >
                             Maior valor
@@ -8097,7 +8218,7 @@ export default function App() {
 
               {Object.entries(groupedTransactions as Record<string, Transaction[]>).map(([date, items], groupIndex) => (
                 <div key={date} className="space-y-3">
-                  <h3 className={cn("text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-2", groupIndex > 0 && "md:hidden")}>
+                  <h3 className={cn("text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-2", groupIndex > 0 && "md:hidden")}>
                     {sortMode !== 'date' || groupMode === 'category' || groupMode === 'person' ? date : format(parseISO(date), "dd 'de' MMMM", { locale: ptBR })}
                   </h3>
                   <ShadcnCard className="border-none shadow-none md:shadow-sm rounded-[1.25rem] md:rounded-2xl overflow-visible md:overflow-hidden py-0 md:py-4 bg-transparent md:bg-card">
@@ -8125,14 +8246,14 @@ export default function App() {
                     {/* Desktop: table */}
                     <Table className="hidden md:table">
                       <TableHeader>
-                        <TableRow className="hover:bg-transparent border-slate-100 dark:border-[#37336A]">
+                        <TableRow className="hover:bg-transparent border-slate-100 dark:border-[#4C4887]">
                           <TableHead className="w-10 pl-6"></TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Data</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Descrição</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Categoria</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Cartão</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC]">Pessoa</TableHead>
-                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] text-right pr-6">Valor</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Data</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Descrição</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Categoria</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Cartão</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8]">Pessoa</TableHead>
+                          <TableHead className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] text-right pr-6">Valor</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -8143,7 +8264,7 @@ export default function App() {
                             <TableRow
                               key={t.id}
                               onClick={() => handleTransactionClick(t)}
-                              className="cursor-pointer border-slate-50 dark:border-[#312D62] hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                              className="cursor-pointer border-slate-50 dark:border-[#46427F] hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                             >
                               <TableCell className="pl-6">
                                 {t.status === 'actual' ? (
@@ -8155,16 +8276,16 @@ export default function App() {
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); handleQuickConfirm(t); }}
                                     title="Marcar como pago"
-                                    className="w-5 h-5 rounded-full border-2 border-slate-200 dark:border-[#423D78] hover:border-primary hover:bg-primary/10 active:scale-90 transition-all flex items-center justify-center text-transparent hover:text-primary"
+                                    className="w-5 h-5 rounded-full border-2 border-slate-200 dark:border-[#57529A] hover:border-primary hover:bg-primary/10 active:scale-90 transition-all flex items-center justify-center text-transparent hover:text-primary"
                                   >
                                     <CheckCircle2 size={14} strokeWidth={3} />
                                   </button>
                                 )}
                               </TableCell>
-                              <TableCell className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">{format(parseISO(t.date), 'dd/MM/yyyy')}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">{format(parseISO(t.date), 'dd/MM/yyyy')}</TableCell>
                               <TableCell className="font-normal text-slate-700 dark:text-[#EDEAF9] max-w-xs truncate">{t.description}</TableCell>
-                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC]">{t.category}</TableCell>
-                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC]">
+                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">{t.category}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">
                                 {card && (
                                   <span className="inline-flex items-center gap-1.5">
                                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: card.color }} />
@@ -8172,7 +8293,7 @@ export default function App() {
                                   </span>
                                 )}
                               </TableCell>
-                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#A8A4CC]">{person?.name || '—'}</TableCell>
+                              <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">{person?.name || '—'}</TableCell>
                               <TableCell className="text-right font-bold font-heading tracking-tight text-rose-400 pr-6">
                                 R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </TableCell>
@@ -8195,7 +8316,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-6 pb-32"
+              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4"
             >
               {!showPersonForm && floatingMonthPicker}
               <div className="space-y-5">
@@ -8203,19 +8324,19 @@ export default function App() {
                 {!showPersonForm && (
                   <h1 className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Pessoas</h1>
                 )}
-                {!showPersonForm && people.length > 0 && (
+                {!showPersonForm && sortedPeople.length > 0 && (
                   <SearchBar value={personSearchQuery} onChange={setPersonSearchQuery} placeholder="Buscar lançamentos com a pessoa" className="lg:hidden" />
                 )}
               </div>
 
-              <div className="space-y-6">
+              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
                 {showPersonForm ? (
                   <div className="space-y-4 lg:max-w-xl">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => { setShowPersonForm(false); handleCancelEditPerson(); }}
-                        className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5] shrink-0"
+                        className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2] shrink-0"
                       >
                         <ChevronLeft size={20} />
                       </button>
@@ -8242,8 +8363,8 @@ export default function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 lg:items-start">
-                  <div className="space-y-6 lg:sticky lg:top-8 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5">
+                  <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 lg:items-stretch lg:h-full lg:grid-rows-[minmax(0,1fr)]">
+                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5 lg:pb-24">
                     <div
                       ref={peopleCarouselRef}
                       onScroll={handlePeopleCarouselScroll}
@@ -8256,7 +8377,7 @@ export default function App() {
                           <div key={person.id} className="w-[210px] shrink-0 snap-center lg:w-auto rounded-[1.65rem] lg:rounded-2xl">
                             {/* Desktop: linha compacta (foto, nome, saldo do mês) */}
                             {(() => {
-                              const selected = (selectedPersonId || people[0]?.id) === person.id;
+                              const selected = (sortedPeople.some(p => p.id === selectedPersonId) ? selectedPersonId : sortedPeople[0]?.id) === person.id;
                               const firstName = person.name.split(' ')[0];
                               return (
                                 <div
@@ -8265,29 +8386,29 @@ export default function App() {
                                   tabIndex={0}
                                   className={cn(
                                     "hidden lg:flex items-center gap-3 rounded-2xl pl-2.5 pr-2 py-2 cursor-pointer group transition-all",
-                                    selected ? "bg-primary/10 ring-1 ring-primary/40" : "bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#2A2755]"
+                                    selected ? "bg-primary/10 ring-1 ring-primary/40" : "bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                                   )}
                                 >
-                                  <span className="shrink-0 rounded-full p-[2px]" style={{ backgroundColor: getPersonColor(person) }}>
-                                    <PersonAvatar image={person.image} className="w-9 h-9 rounded-full border-2 border-white dark:border-[#211E4A]" />
+                                  <span className="shrink-0 flex rounded-full p-[2px] leading-none" style={{ backgroundColor: getPersonColor(person) }}>
+                                    <PersonAvatar image={person.image} className="w-9 h-9 rounded-full border-2 border-white dark:border-[#312E68]" />
                                   </span>
                                   <div className="min-w-0 flex-1">
                                     <p className={cn("text-sm truncate", selected ? "font-medium text-primary" : "font-medium text-slate-700 dark:text-[#EDEAF9]")}>{person.name}</p>
-                                    <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">
-                                      {monthCharges.balance > 0 ? `${firstName} te deve` : monthCharges.balance < 0 ? 'Você deve' : 'Quites'}
+                                    <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
+                                      {person.temporary ? 'Temporária · ' : ''}{monthCharges.balance > 0 ? `${firstName} te deve` : monthCharges.balance < 0 ? 'Você deve' : 'Quites'}
                                     </p>
                                   </div>
-                                  <span className={cn("text-sm font-medium tabular-nums shrink-0", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#5E5A8A]")}>
+                                  <span className={cn("text-sm font-medium tabular-nums shrink-0", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#7E7AB0]")}>
                                     {monthCharges.balance === 0 ? '—' : `R$ ${Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                                   </span>
-                                  <button
+                                  {!person.temporary && <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-300 dark:text-[#7E7AAA] opacity-0 group-hover:opacity-100 hover:text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-opacity shrink-0"
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-300 dark:text-[#9C98C8] opacity-0 group-hover:opacity-100 hover:text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-opacity shrink-0"
                                     aria-label="Editar pessoa"
                                   >
                                     <Pencil size={13} strokeWidth={2.5} />
-                                  </button>
+                                  </button>}
                                 </div>
                               );
                             })()}
@@ -8302,7 +8423,10 @@ export default function App() {
                               <svg className="absolute -right-4 -bottom-6 w-32 h-16 opacity-20" viewBox="0 0 160 60" fill="none">
                                 <path d="M0 30 Q 20 10 40 30 T 80 30 T 120 30 T 160 30" stroke="white" strokeWidth="6" strokeLinecap="round" />
                               </svg>
-                              <div className="flex items-center justify-between relative z-10 gap-2">
+                              <div className="flex items-center justify-between relative z-10 gap-2 min-h-8">
+                                {person.temporary ? (
+                                  <span className="px-2.5 py-1 rounded-full bg-white/25 text-white text-[10px] font-medium">Temporária</span>
+                                ) : (
                                 <button
                                   type="button"
                                   onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
@@ -8311,6 +8435,7 @@ export default function App() {
                                 >
                                   <Pencil size={14} strokeWidth={2.5} />
                                 </button>
+                                )}
                               </div>
                               <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-2 min-h-0 w-full min-w-0 text-center">
                                 <PersonAvatar image={person.image} className="w-20 h-20 rounded-full" bgClassName="bg-white/20" silhouetteClassName="text-white/85" />
@@ -8329,9 +8454,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => { handleCancelEditPerson(); setShowPersonForm(true); }}
-                          className="w-full h-[230px] lg:h-14 rounded-[1.5rem] lg:rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#423D78] flex flex-col lg:flex-row items-center justify-center gap-2 text-slate-400 dark:text-[#9D99BC] hover:border-primary hover:text-primary transition-all"
+                          className="w-full h-[230px] lg:h-14 rounded-[1.5rem] lg:rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#57529A] flex flex-col lg:flex-row items-center justify-center gap-2 text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary transition-all"
                         >
-                          <div className="w-11 h-11 lg:w-8 lg:h-8 rounded-full bg-slate-100 dark:bg-[#312D62] flex items-center justify-center">
+                          <div className="w-11 h-11 lg:w-8 lg:h-8 rounded-full bg-slate-100 dark:bg-[#46427F] flex items-center justify-center">
                             <Plus size={20} strokeWidth={2.5} />
                           </div>
                           <span className="text-sm font-medium">Adicionar pessoa</span>
@@ -8339,14 +8464,14 @@ export default function App() {
                       </div>
                     </div>
 
-                    {people.length > 1 && (
+                    {sortedPeople.length > 1 && (
                       <div className="flex items-center justify-center gap-1.5 -mt-3 lg:hidden">
                         {sortedPeople.map(person => (
                           <div
                             key={person.id}
                             className={cn(
                               "h-1.5 rounded-full transition-all",
-                              (selectedPersonId || people[0].id) === person.id ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#423D78]"
+                              (sortedPeople.some(p => p.id === selectedPersonId) ? selectedPersonId : sortedPeople[0]?.id) === person.id ? "w-5 bg-primary" : "w-1.5 bg-slate-200 dark:bg-[#57529A]"
                             )}
                           />
                         ))}
@@ -8354,16 +8479,16 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0">
-                    {people.length > 0 && (() => {
-                      const activePerson = people.find(p => p.id === selectedPersonId) || people[0];
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pb-24 lg:pr-2">
+                    {sortedPeople.length > 0 && (() => {
+                      const activePerson = sortedPeople.find(p => p.id === selectedPersonId) || sortedPeople[0];
                       const selectedMonthKey = format(selectedChargeDate, 'yyyy-MM');
                       const charges = getPersonMonthlyCharges(activePerson.id, selectedChargeDate);
                       const personColor = getPersonColor(activePerson);
                       return (
                         <>
                           <div className="space-y-3">
-                            <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] ml-2 tracking-widest">Evolução</p>
+                            <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 tracking-widest">Evolução</p>
                             <div className="bg-card rounded-[1.75rem] shadow-soft p-5 pb-2 overflow-hidden">
                               <div ref={personChargeScrollRef} className="overflow-x-auto scrollbar-hide" style={{ scrollBehavior: 'smooth' }}>
                                 <ComposedChart key={`${activePerson.id}-${personChargeHistory.length}`} width={personChargeHistory.length * CHART_BAR_WIDTH} height={130} data={personChargeHistory}>
@@ -8413,7 +8538,7 @@ export default function App() {
                                 <div className="space-y-2">
                                   {pendingList.map(row)}
                                   {doneList.length > 0 && (
-                                    <p className="text-[11px] font-medium text-slate-400 dark:text-[#9D99BC] ml-2 pt-2">
+                                    <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 pt-2">
                                       Já {owedToMe ? 'recebido' : 'pago'} · {doneList.length} {doneList.length === 1 ? 'item' : 'itens'} (fora do saldo)
                                     </p>
                                   )}
@@ -8426,7 +8551,7 @@ export default function App() {
                                 <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:rounded-2xl lg:py-3 lg:px-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
                                   <div className="space-y-3 lg:space-y-0.5 lg:min-w-0">
                                     <div className="flex items-center justify-between gap-3 lg:justify-start lg:gap-2.5">
-                                      <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest">
+                                      <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">
                                         Saldo de {format(selectedChargeDate, "MMMM", { locale: ptBR })}
                                       </p>
                                       <span className={cn(
@@ -8446,12 +8571,12 @@ export default function App() {
                                       )}>
                                         {brl(Math.abs(charges.balance))}
                                       </p>
-                                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5 lg:mt-0">
+                                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5 lg:mt-0">
                                         {charges.balance > 0 ? `${firstName} te deve` : charges.balance < 0 ? `Você deve a ${firstName}` : `Você e ${firstName} estão quites`}
                                       </p>
                                     </div>
                                     {charges.pendingTotal > 0 && charges.payablePendingTotal > 0 && (
-                                      <p className="hidden lg:flex flex-wrap items-center gap-x-3 text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] pt-0.5">
+                                      <p className="hidden lg:flex flex-wrap items-center gap-x-3 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] pt-0.5">
                                         {charges.pendingTotal > 0 && <span>{firstName} te deve <strong className="font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">{brl(charges.pendingTotal)}</strong></span>}
                                         {charges.payablePendingTotal > 0 && <span>Você deve <strong className="font-medium text-rose-500 dark:text-rose-400 tabular-nums">{brl(charges.payablePendingTotal)}</strong></span>}
                                       </p>
@@ -8495,20 +8620,20 @@ export default function App() {
 
                                 {!hasAny && (
                                   <div className="bg-card rounded-[1.75rem] shadow-soft p-8 text-center">
-                                    <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA]">Nada com {firstName} neste mês.</p>
+                                    <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8]">Nada com {firstName} neste mês.</p>
                                   </div>
                                 )}
 
                                 {charges.items.length > 0 && (
                                   <div className="space-y-3">
-                                    <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest ml-2">{firstName} te deve</p>
+                                    <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">{firstName} te deve</p>
                                     {renderList(charges.items, true)}
                                   </div>
                                 )}
 
                                 {charges.payableItems.length > 0 && (
                                   <div className="space-y-3">
-                                    <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] tracking-widest ml-2">Você deve a {firstName}</p>
+                                    <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">Você deve a {firstName}</p>
                                     {renderList(charges.payableItems, false)}
                                   </div>
                                 )}
@@ -8524,28 +8649,28 @@ export default function App() {
               </div>
 
               <div className="hidden">
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC]">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">
                   Use o menu lateral "Pessoas" para gerenciar contatos no desktop.
                 </p>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
-        <p className="mt-10 text-center text-[10px] font-normal text-slate-300 dark:text-[#5E5A8A] select-none md:hidden">Feito com carinho, por Edinho.</p>
+        <p className="mt-10 text-center text-[10px] font-normal text-slate-300 dark:text-[#7E7AB0] select-none md:hidden">Feito com carinho, por Edinho.</p>
       </main>
 
       {/* Pessoas Management Modal */}
       <Dialog open={isPessoasOpen} onOpenChange={(open) => { setIsPessoasOpen(open); if (!open) handleCancelEditPerson(); }}>
-        <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none overflow-hidden flex flex-col p-0 border-none shadow-deep z-[60] bg-[#F6F4FD] dark:bg-[#17153A] sm:top-0 sm:bottom-0 sm:right-0 sm:left-auto sm:translate-x-0 sm:w-full sm:max-w-md sm:h-screen sm:rounded-l-[1.75rem] sm:rounded-r-none md:top-0 md:bottom-0 md:translate-y-0">
-          <div className="p-8 bg-white dark:bg-[#211E4A] flex flex-col h-full overflow-hidden">
+        <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none overflow-hidden flex flex-col p-0 border-none shadow-deep z-[60] bg-[#F6F4FD] dark:bg-[#252257] sm:top-0 sm:bottom-0 sm:right-0 sm:left-auto sm:translate-x-0 sm:w-full sm:max-w-md sm:h-screen sm:rounded-l-[1.75rem] sm:rounded-r-none md:top-0 md:bottom-0 md:translate-y-0">
+          <div className="p-8 bg-white dark:bg-[#312E68] flex flex-col h-full overflow-hidden">
             <DialogHeader className="shrink-0 mb-6">
               <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">Pessoas</DialogTitle>
-              <DialogDescription className="font-normal text-sm text-slate-500 dark:text-[#A8A4CC] tracking-tight mt-1">Sua rede de contatos</DialogDescription>
+              <DialogDescription className="font-normal text-sm text-slate-500 dark:text-[#C0BCE2] tracking-tight mt-1">Sua rede de contatos</DialogDescription>
             </DialogHeader>
 
             <ScrollArea className="flex-1 -mx-2 px-2 overflow-y-auto">
               <div className="space-y-8 pr-2 pb-10">
-                <div className="space-y-5 p-6 bg-slate-50 dark:bg-[#2A2755] rounded-[2rem] border-none shadow-inner">
+                <div className="space-y-5 p-6 bg-slate-50 dark:bg-[#3B3874] rounded-[2rem] border-none shadow-inner">
                   {editingPerson && (
                     <div className="flex items-center justify-between bg-primary/10 text-primary text-xs font-medium rounded-xl px-4 py-2.5">
                       <span>Editando "{editingPerson.name}"</span>
@@ -8562,33 +8687,33 @@ export default function App() {
                 </div>
 
                 <div className="space-y-4">
-                  <p className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] ml-1">Pessoas cadastradas ({people.length})</p>
+                  <p className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Pessoas cadastradas ({people.length})</p>
                   <div className="grid grid-cols-1 gap-3">
                     {people.map(p => (
-                      <div key={p.id} className="flex items-center gap-4 p-4 bg-white dark:bg-[#211E4A] rounded-2xl border border-slate-50 dark:border-[#312D62] shadow-soft group hover:bg-slate-50 dark:hover:bg-[#2A2755] transition-colors">
+                      <div key={p.id} className="flex items-center gap-4 p-4 bg-white dark:bg-[#312E68] rounded-2xl border border-slate-50 dark:border-[#46427F] shadow-soft group hover:bg-slate-50 dark:hover:bg-[#3B3874] transition-colors">
                         <PersonAvatar image={p.image} className="w-12 h-12 rounded-2xl shadow-sm transition-transform group-hover:scale-105" />
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-slate-800 dark:text-[#EDE9E3] text-sm truncate flex items-center gap-1.5">
                             {p.name}
                             {p.linkedUserId && <UserCheck size={12} className="text-primary shrink-0" />}
                           </p>
-                          <p className="text-[10px] font-normal text-slate-400 dark:text-[#9D99BC] truncate tracking-tight">{p.phone || (p.linkedUserId ? 'Usa o Financeiro' : '')}</p>
+                          <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate tracking-tight">{p.phone || (p.linkedUserId ? 'Usa o Financeiro' : '')}</p>
                         </div>
                         <div className="flex items-center gap-1">
                           <button
                             onClick={() => handleTogglePersonVisibility(p)}
                             className={cn(
                               "h-10 px-3 rounded-xl text-[9px] font-medium transition-all flex flex-col items-center justify-center gap-0.5 shrink-0",
-                              p.visible !== false ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-500/20" : "bg-slate-100 dark:bg-[#312D62] text-slate-400 dark:text-[#9D99BC] border border-slate-200 dark:border-[#423D78]"
+                              p.visible !== false ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-500/20" : "bg-slate-100 dark:bg-[#46427F] text-slate-400 dark:text-[#B4B0D8] border border-slate-200 dark:border-[#57529A]"
                             )}
                           >
                             <div className={cn("w-1.5 h-1.5 rounded-full", p.visible !== false ? "bg-emerald-500" : "bg-slate-400 dark:bg-[#555555]")} />
                             {p.visible !== false ? 'Visível' : 'Oculto'}
                           </button>
-                          <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-300 dark:text-[#7E7AAA] hover:text-primary rounded-xl transition-all" onClick={() => handleEditPersonClick(p)}>
+                          <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-300 dark:text-[#9C98C8] hover:text-primary rounded-xl transition-all" onClick={() => handleEditPersonClick(p)}>
                             <Settings size={14} strokeWidth={2.5} />
                           </Button>
-                          <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 dark:text-[#6A6594] hover:text-rose-400 hover:bg-rose-50 rounded-xl transition-all" onClick={() => setPersonToDelete(p)}>
+                          <Button variant="ghost" size="icon" className="h-10 w-10 text-slate-200 dark:text-[#8985B8] hover:text-rose-400 hover:bg-rose-50 rounded-xl transition-all" onClick={() => setPersonToDelete(p)}>
                             <Trash2 size={16} strokeWidth={2.5} />
                           </Button>
                         </div>
@@ -8607,12 +8732,12 @@ export default function App() {
         setIsPessoasSummaryOpen(open);
         if (!open) setSelectedPersonId(null);
       }}>
-        <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 border-none shadow-deep overflow-hidden flex flex-col bg-[#F6F4FD] dark:bg-[#17153A] sm:top-auto sm:bottom-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-4xl sm:h-auto sm:max-h-[85vh] sm:rounded-3xl">
+        <DialogContent className="max-w-none w-full h-[100dvh] top-0 bottom-0 left-0 right-0 rounded-none p-0 border-none shadow-deep overflow-hidden flex flex-col bg-[#F6F4FD] dark:bg-[#252257] sm:top-auto sm:bottom-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-4xl sm:h-auto sm:max-h-[85vh] sm:rounded-3xl">
           <div className="p-6 md:p-8 shrink-0 flex items-center justify-between gap-3">
             <div className="flex items-center gap-4 min-w-0">
               {selectedPersonId && (
                 <button
-                  className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-[#C5C1E5] shrink-0"
+                  className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2] shrink-0"
                   onClick={() => setSelectedPersonId(null)}
                 >
                   <ChevronLeft size={20} />
@@ -8622,7 +8747,7 @@ export default function App() {
                 <DialogTitle className="text-3xl md:text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] leading-none truncate">
                   {selectedPersonId ? people.find(p => p.id === selectedPersonId)?.name : 'Pessoas'}
                 </DialogTitle>
-                <p className="text-sm font-normal text-slate-500 dark:text-[#A8A4CC] mt-1.5 capitalize">
+                <p className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2] mt-1.5 capitalize">
                   {selectedPersonId ? format(currentDate, "MMMM 'de' yyyy", { locale: ptBR }) : `Pendências de ${format(currentDate, "MMMM 'de' yyyy", { locale: ptBR })}`}
                 </p>
               </div>
@@ -8642,7 +8767,7 @@ export default function App() {
             {!selectedPersonId ? (
               <div className="space-y-2 max-w-2xl mx-auto">
                 {people.length === 0 && (
-                  <p className="text-sm font-normal text-slate-300 dark:text-[#7E7AAA] text-center py-12">Nenhuma pessoa cadastrada ainda.</p>
+                  <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Nenhuma pessoa cadastrada ainda.</p>
                 )}
                 {people.map(p => {
                   const charges = getPersonMonthlyCharges(p.id, currentDate);
@@ -8681,7 +8806,7 @@ export default function App() {
                       ) : (
                         <button
                           onClick={() => setSelectedPersonId(p.id)}
-                          className="w-11 h-11 rounded-full flex items-center justify-center text-slate-300 dark:text-[#7E7AAA] shrink-0"
+                          className="w-11 h-11 rounded-full flex items-center justify-center text-slate-300 dark:text-[#9C98C8] shrink-0"
                           aria-label="Ver detalhes"
                         >
                           <ChevronRight size={18} />
@@ -8704,12 +8829,12 @@ export default function App() {
                       <PersonAvatar image={p.image} className="w-full h-full" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC]">Total do mês</p>
+                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Total do mês</p>
                       <p className={cn("text-3xl font-heading font-medium tracking-tighter", charges.pendingTotal > 0 ? "text-rose-400" : "text-emerald-500")}>
                         R$ {charges.pendingTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </p>
                       {charges.paidTotal > 0 && (
-                        <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5">
+                        <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                           + R$ {charges.paidTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} já confirmado
                         </p>
                       )}
@@ -8717,18 +8842,18 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <p className="text-xs font-medium text-slate-400 dark:text-[#9D99BC] px-2 tracking-widest">Despesas do mês ({charges.items.length})</p>
+                    <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] px-2 tracking-widest">Despesas do mês ({charges.items.length})</p>
                     {charges.items.length > 0 ? (
                       charges.items.map(t => (
                         <div key={t.id} className="flex items-center justify-between gap-3 bg-card rounded-full pl-3 pr-4 py-3 shadow-soft">
                           <div className="min-w-0 flex-1 pr-2">
                             <p className="text-sm font-medium text-slate-800 dark:text-[#EDEAF9] truncate tracking-tight">{t.description}</p>
-                            <p className="text-xs font-normal text-slate-400 dark:text-[#9D99BC] mt-0.5">{format(parseISO(t.date), 'dd/MM/yyyy')} · {t.category}</p>
+                            <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">{format(parseISO(t.date), 'dd/MM/yyyy')} · {t.category}</p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <Badge variant="outline" className={cn(
                               "rounded-md text-[8px] border-none px-2 leading-none h-4 font-medium",
-                              t.status === 'actual' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-[#312D62] text-slate-400 dark:text-[#9D99BC]"
+                              t.status === 'actual' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-[#46427F] text-slate-400 dark:text-[#B4B0D8]"
                             )}>
                               {t.status === 'actual' ? 'Pago' : 'Pendente'}
                             </Badge>
@@ -8740,7 +8865,7 @@ export default function App() {
                       ))
                     ) : (
                       <div className="py-12 text-center">
-                        <p className="text-slate-300 dark:text-[#7E7AAA] font-normal italic text-sm">Nenhuma despesa vinculada a {p.name.split(' ')[0]} neste mês.</p>
+                        <p className="text-slate-300 dark:text-[#9C98C8] font-normal italic text-sm">Nenhuma despesa vinculada a {p.name.split(' ')[0]} neste mês.</p>
                       </div>
                     )}
                   </div>
@@ -8761,14 +8886,14 @@ export default function App() {
       </Dialog>
         {/* Alert Popup */}
         <Dialog open={alertConfig.open} onOpenChange={(open) => setAlertConfig({ ...alertConfig, open })}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6 text-center">
               <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto text-primary">
                 <Info size={28} strokeWidth={2.5} />
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{alertConfig.title}</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">{alertConfig.message}</p>
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">{alertConfig.message}</p>
               </div>
               <button onClick={() => setAlertConfig({ ...alertConfig, open: false })} className="w-full h-14 rounded-full font-medium bg-primary text-white hover:bg-primary/90 transition-all active:scale-95">
                 Entendi
@@ -8779,14 +8904,14 @@ export default function App() {
 
         {/* Delete Transaction Modal */}
         <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6 text-center">
               <div className="w-16 h-16 bg-rose-50 dark:bg-rose-500/10 rounded-full flex items-center justify-center mx-auto text-rose-400">
                 <Trash2 size={28} strokeWidth={2.5} />
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Excluir lançamento</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                   {(transactionToDelete?.recurrence && transactionToDelete?.recurrence !== 'none') || transactionToDelete?.installments
                     ? "Este lançamento é parcelado ou recorrente. Como deseja prosseguir?"
                     : "Tem certeza que deseja apagar este lançamento? Esta ação não pode ser desfeita."}
@@ -8829,7 +8954,7 @@ export default function App() {
                 <button
                   onClick={() => setIsDeleteDialogOpen(false)}
                   disabled={isDeletingTransaction}
-                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -8839,14 +8964,14 @@ export default function App() {
         </Dialog>
 
         <Dialog open={!!personToDelete} onOpenChange={(open) => !open && setPersonToDelete(null)}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6 text-center">
               <div className="w-16 h-16 bg-rose-50 dark:bg-rose-500/10 rounded-full flex items-center justify-center mx-auto text-rose-400">
                 <Trash2 size={28} strokeWidth={2.5} />
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Excluir pessoa</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                   Tem certeza que deseja remover {personToDelete?.name}? Os lançamentos já atribuídos a ela não serão apagados.
                 </p>
               </div>
@@ -8859,7 +8984,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setPersonToDelete(null)}
-                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   Cancelar
                 </button>
@@ -8869,14 +8994,14 @@ export default function App() {
         </Dialog>
 
         <Dialog open={!!cardToDelete} onOpenChange={(open) => !open && setCardToDelete(null)}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6 text-center">
               <div className="w-16 h-16 bg-rose-50 dark:bg-rose-500/10 rounded-full flex items-center justify-center mx-auto text-rose-400">
                 <Trash2 size={28} strokeWidth={2.5} />
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Excluir cartão</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                   Tem certeza que deseja excluir {cardToDelete?.name}? As compras já lançadas nele não serão apagadas.
                 </p>
               </div>
@@ -8895,7 +9020,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setCardToDelete(null)}
-                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   Cancelar
                 </button>
@@ -8905,18 +9030,18 @@ export default function App() {
         </Dialog>
 
         <Dialog open={isDeleteAllConfirmOpen} onOpenChange={setIsDeleteAllConfirmOpen}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6 text-center">
               <div className="w-16 h-16 bg-rose-50 dark:bg-rose-500/10 rounded-full flex items-center justify-center mx-auto text-rose-400">
                 <Trash2 size={28} strokeWidth={2.5} />
               </div>
               <div className="space-y-2">
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Apagar tudo</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
                   Tem certeza? Isso apagará TODOS os seus lançamentos, cartões, categorias e pessoas para sempre. Sua conta e login continuam ativos.
                 </p>
                 <div className="pt-4 space-y-2 text-left">
-                  <Label className="text-xs font-medium tracking-widest text-slate-400 dark:text-[#9D99BC] ml-1">Para confirmar, digite:</Label>
+                  <Label className="text-xs font-medium tracking-widest text-slate-400 dark:text-[#B4B0D8] ml-1">Para confirmar, digite:</Label>
                   <p className="text-xs font-medium text-slate-700 dark:text-[#EDE9E3] bg-card p-3 rounded-2xl shadow-soft">
                     Eu {userProfile?.nickname || 'usuário'}, sei que não é possível recuperar os dados apagados
                   </p>
@@ -8924,7 +9049,7 @@ export default function App() {
                     value={deleteConfirmText || ''}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     placeholder="Digite a frase acima..."
-                    className="h-12 rounded-full border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/5 font-normal px-5 focus:border-rose-300"
+                    className="h-12 rounded-full border border-slate-200/70 dark:border-white/[0.15] bg-white/60 dark:bg-white/5 font-normal px-5 focus:border-rose-300"
                   />
                 </div>
               </div>
@@ -8938,7 +9063,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => { setIsDeleteAllConfirmOpen(false); setDeleteConfirmText(''); }}
-                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   Cancelar
                 </button>
@@ -8949,23 +9074,23 @@ export default function App() {
 
         {/* Data Options Modal */}
         <Dialog open={isDataModalOpen} onOpenChange={setIsDataModalOpen}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <div className="p-7 space-y-6">
               <div className="text-center space-y-1.5">
                 <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto text-primary">
                   <Database size={28} strokeWidth={2.5} />
                 </div>
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Opções de dados</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed">Gerencie seus lançamentos e backups</p>
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">Gerencie seus lançamentos e backups</p>
               </div>
 
               <div className="space-y-2 pt-2">
-                <button className="w-full h-14 rounded-full font-medium bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#2A2755] flex items-center justify-between px-6 transition-colors" onClick={handleExportGlobalCSV}>
+                <button className="w-full h-14 rounded-full font-medium bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#3B3874] flex items-center justify-between px-6 transition-colors" onClick={handleExportGlobalCSV}>
                   <div className="flex items-center gap-3">
                     <Download size={18} className="text-primary" />
                     <span>Exportar CSV</span>
                   </div>
-                  <ChevronRight size={18} className="text-slate-300 dark:text-[#7E7AAA]" />
+                  <ChevronRight size={18} className="text-slate-300 dark:text-[#9C98C8]" />
                 </button>
 
                 <button
@@ -8980,7 +9105,7 @@ export default function App() {
                 </button>
               </div>
 
-              <button onClick={() => setIsDataModalOpen(false)} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors mt-2">
+              <button onClick={() => setIsDataModalOpen(false)} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors mt-2">
                 Voltar
               </button>
             </div>
@@ -8989,7 +9114,7 @@ export default function App() {
 
         {/* Series Edit Choice Dialog */}
         <Dialog open={showSeriesEditDialog} onOpenChange={setShowSeriesEditDialog}>
-          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A]">
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             <DialogHeader className="sr-only">
               <DialogTitle>Lançamento em série</DialogTitle>
               <DialogDescription>Escolha como aplicar as alterações</DialogDescription>
@@ -9000,7 +9125,7 @@ export default function App() {
                   <Repeat size={28} strokeWidth={2.5} />
                 </div>
                 <h1 className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Lançamento em série</h1>
-                <p className="text-sm font-normal text-slate-400 dark:text-[#9D99BC] leading-relaxed px-2">
+                <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed px-2">
                   Este lançamento faz parte de uma sequência. Como deseja aplicar as alterações?
                 </p>
               </div>
@@ -9029,7 +9154,7 @@ export default function App() {
                     setShowSeriesEditDialog(false);
                     setIsRegistrarOpen(true);
                   }}
-                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#9D99BC] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                 >
                   Voltar e revisar
                 </button>
@@ -9271,14 +9396,14 @@ function BatchEntryDialog({
     if (ok) onOpenChange(false);
   };
 
-  const cell = "w-full h-9 bg-transparent px-2.5 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none rounded border border-transparent hover:border-slate-200 dark:hover:border-white/10 focus:border-primary focus:bg-white dark:focus:bg-[#17153A] focus:ring-2 focus:ring-primary/15 placeholder:text-slate-300 dark:placeholder:text-[#6A6594]";
+  const cell = "w-full h-9 bg-transparent px-2.5 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none rounded border border-transparent hover:border-slate-200 dark:hover:border-white/[0.15] focus:border-primary focus:bg-white dark:focus:bg-[#252257] focus:ring-2 focus:ring-primary/15 placeholder:text-slate-300 dark:placeholder:text-[#8985B8]";
   const cellBox = cell.replace(/focus:/g, 'focus-within:') + " flex items-center";
   const bad = (i: number, f: BatchField) => invalid[i]?.includes(f) ? "border-rose-400 bg-rose-50/60 dark:bg-rose-500/10" : "";
-  const th = "px-1.5 py-2.5 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#9D99BC] bg-slate-50 dark:bg-[#2A2755] sticky top-0 z-10";
-  const bulk = "h-8 rounded-lg bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 px-2 text-xs font-normal text-slate-600 dark:text-[#C5C1E5] outline-none focus:border-primary";
+  const th = "px-1.5 py-2.5 text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] bg-slate-50 dark:bg-[#3B3874] sticky top-0 z-10";
+  const bulk = "h-8 rounded-lg bg-white dark:bg-[#312E68] border border-slate-200/70 dark:border-white/[0.15] px-2 text-xs font-normal text-slate-600 dark:text-[#D8D5F2] outline-none focus:border-primary";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-none sm:max-w-none md:w-[min(1180px,95vw)] md:h-[min(760px,92vh)] rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#17153A] flex flex-col">
+      <DialogContent className="max-w-none sm:max-w-none md:w-[min(1180px,95vw)] md:h-[min(760px,92vh)] rounded-[1.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] flex flex-col">
         <div className="px-7 pt-6 pb-4 pr-16 shrink-0">
           <DialogHeader>
             <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Lançar em lote</DialogTitle>
@@ -9287,23 +9412,23 @@ function BatchEntryDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={downloadTemplate} className="h-8 px-3 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary flex items-center gap-1.5">
+            <button type="button" onClick={downloadTemplate} className="h-8 px-3 rounded-full bg-white dark:bg-[#312E68] border border-slate-200/70 dark:border-white/[0.15] text-xs font-medium text-slate-600 dark:text-[#D8D5F2] hover:border-primary hover:text-primary flex items-center gap-1.5">
               <FileDown size={14} /> Baixar modelo (CSV)
             </button>
-            <button type="button" onClick={() => fileRef.current?.click()} className="h-8 px-3 rounded-full bg-white dark:bg-[#211E4A] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-[#C5C1E5] hover:border-primary hover:text-primary flex items-center gap-1.5">
+            <button type="button" onClick={() => fileRef.current?.click()} className="h-8 px-3 rounded-full bg-white dark:bg-[#312E68] border border-slate-200/70 dark:border-white/[0.15] text-xs font-medium text-slate-600 dark:text-[#D8D5F2] hover:border-primary hover:text-primary flex items-center gap-1.5">
               <Upload size={14} /> Subir planilha preenchida
             </button>
             <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importCsv(f); }} />
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="text-[11px] font-medium text-slate-400 dark:text-[#9D99BC]">Aplicar a todas as linhas:</span>
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Data
+            <span className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8]">Aplicar a todas as linhas:</span>
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#C0BCE2]">Data
               <input className={cn(bulk, "w-28")} placeholder="dd/mm/aaaa" inputMode="numeric" onChange={(e) => { const dg = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = dg.length > 4 ? `${dg.slice(0, 2)}/${dg.slice(2, 4)}/${dg.slice(4)}` : dg.length > 2 ? `${dg.slice(0, 2)}/${dg.slice(2)}` : dg; }} onBlur={(e) => { const d = parseDate(e.target.value); if (d) { applyAll({ date: d }); e.target.value = ''; } }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
             </label>
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Categoria
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#C0BCE2]">Categoria
 <div className="w-40"><CategoryCombobox className={cn(bulk, "w-full")} value="" categories={categories} emptyLabel="Buscar…" onChange={(name) => name && applyAll({ category: name })} /></div>
             </label>
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#A8A4CC]">Cartão
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#C0BCE2]">Cartão
               <select className={cn(bulk, "w-36")} value="" onChange={(e) => { if (e.target.value === '__none') applyAll({ cardId: '' }); else if (e.target.value) setRows(prev => prev.map(r => r.type === 'expense' ? { ...r, cardId: e.target.value } : r)); }}>
                 <option value="">Escolher…</option>
                 <option value="__none">Conta (sem cartão)</option>
@@ -9313,7 +9438,7 @@ function BatchEntryDialog({
           </div>
         </div>
         <div className="flex-1 min-h-0 overflow-auto px-7">
-          <table ref={tableRef} className="w-full text-left border-separate border-spacing-0 bg-white dark:bg-[#211E4A] rounded-md shadow-soft">
+          <table ref={tableRef} className="w-full text-left border-separate border-spacing-0 bg-white dark:bg-[#312E68] rounded-md shadow-soft">
             <thead>
               <tr>
                 <th className={cn(th, "w-9 text-center rounded-tl-md")}>#</th>
@@ -9333,7 +9458,7 @@ function BatchEntryDialog({
                 const rowFilled = isFilled(r);
                 return (
                   <tr key={i} className={cn("group [&>td]:border-t [&>td]:border-slate-100 dark:[&>td]:border-white/5", rowFilled ? "bg-primary/[0.03]" : "")}>
-                    <td className="text-center text-[11px] text-slate-300 dark:text-[#6A6594] tabular-nums">{i + 1}</td>
+                    <td className="text-center text-[11px] text-slate-300 dark:text-[#8985B8] tabular-nums">{i + 1}</td>
                     <td className="px-1.5 py-1">
                       <select
                         data-cell={`${i}:type`}
@@ -9410,7 +9535,7 @@ function BatchEntryDialog({
                       <input type="checkbox" className="size-4 accent-primary cursor-pointer disabled:opacity-30" checked={!onCard && r.paid} disabled={onCard} onChange={(e) => update(i, { paid: e.target.checked })} title={onCard ? 'Compra no cartão: pago junto com a fatura' : undefined} />
                     </td>
                     <td className="text-center">
-                      <button type="button" onClick={() => setRows(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev)} className="w-7 h-7 rounded-full text-slate-300 dark:text-[#6A6594] opacity-0 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center transition-opacity" aria-label="Remover linha">
+                      <button type="button" onClick={() => setRows(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev)} className="w-7 h-7 rounded-full text-slate-300 dark:text-[#8985B8] opacity-0 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center transition-opacity" aria-label="Remover linha">
                         <X size={14} />
                       </button>
                     </td>
@@ -9421,15 +9546,15 @@ function BatchEntryDialog({
           </table>
           <button type="button" onClick={() => setRows(prev => [...prev, ...Array.from({ length: 5 }, () => blank(prev[prev.length - 1]))])} className="mt-3 mb-5 text-xs font-medium text-primary hover:underline">+ Adicionar 5 linhas</button>
         </div>
-        <div className="shrink-0 px-7 py-4 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-4 bg-[#F6F4FD] dark:bg-[#17153A]">
+        <div className="shrink-0 px-7 py-4 border-t border-slate-200/70 dark:border-white/[0.15] flex items-center justify-between gap-4 bg-[#F6F4FD] dark:bg-[#252257]">
           <div className="min-w-0 text-xs font-normal">
             {error ? (
               <p className="text-rose-500">{error}</p>
             ) : notice ? (
               <p className="text-emerald-600 dark:text-emerald-400">{notice}</p>
             ) : (
-              <p className="text-slate-400 dark:text-[#9D99BC] flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span><strong className="font-medium text-slate-600 dark:text-[#C5C1E5]">{filled.length}</strong> {filled.length === 1 ? 'linha' : 'linhas'}</span>
+              <p className="text-slate-400 dark:text-[#B4B0D8] flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span><strong className="font-medium text-slate-600 dark:text-[#D8D5F2]">{filled.length}</strong> {filled.length === 1 ? 'linha' : 'linhas'}</span>
                 <span>Receitas <strong className="font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">R$ {brl(incomeTotal)}</strong></span>
                 <span>Despesas <strong className="font-medium text-rose-500 dark:text-rose-400 tabular-nums">R$ {brl(expenseTotal)}</strong></span>
                 <span>Saldo <strong className={cn("font-medium tabular-nums", total >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>{total < 0 ? '-' : ''}R$ {brl(Math.abs(total))}</strong></span>
@@ -9437,7 +9562,7 @@ function BatchEntryDialog({
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={() => onOpenChange(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C5C1E5] hover:bg-slate-100 dark:hover:bg-[#2A2755]">Cancelar</button>
+            <button type="button" onClick={() => onOpenChange(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#D8D5F2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
             <Button onClick={save} disabled={saving || filled.length === 0} className="h-11 px-8 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
               {saving ? 'Salvando…' : filled.length > 0 ? `Salvar ${filled.length} ${filled.length === 1 ? 'lançamento' : 'lançamentos'}` : 'Salvar lançamentos'}
             </Button>
@@ -9460,7 +9585,7 @@ function NavItem({ active, onClick, icon, label, collapsed = false, shortcut }: 
         collapsed ? "justify-center" : "px-3.5",
         active
           ? "bg-primary/10 text-primary font-medium"
-          : "text-slate-500 dark:text-[#A8A4CC] font-normal hover:bg-slate-100 dark:hover:bg-[#2A2755] hover:text-slate-700 dark:hover:text-[#EDEAF9]"
+          : "text-slate-500 dark:text-[#C0BCE2] font-normal hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-slate-700 dark:hover:text-[#EDEAF9]"
       )}
     >
       {/* Marcador: pílula pequena dentro do item (some e aparece suavemente). */}
@@ -9468,7 +9593,7 @@ function NavItem({ active, onClick, icon, label, collapsed = false, shortcut }: 
       <span className="shrink-0 flex items-center justify-center">{icon}</span>
       {!collapsed && <span className="flex-1 text-left tracking-tight">{label}</span>}
       {!collapsed && shortcut && (
-        <kbd className={cn("text-[10px] font-normal rounded px-1.5 py-0.5 border whitespace-nowrap shrink-0", active ? "border-primary/25 text-primary/70" : "border-slate-200/70 dark:border-white/10 text-slate-400 dark:text-[#7E7AAA]")}>{shortcut}</kbd>
+        <kbd className={cn("text-[10px] font-normal rounded px-1.5 py-0.5 border whitespace-nowrap shrink-0", active ? "border-primary/25 text-primary/70" : "border-slate-200/70 dark:border-white/[0.15] text-slate-400 dark:text-[#9C98C8]")}>{shortcut}</kbd>
       )}
     </button>
   );
@@ -9480,7 +9605,7 @@ function MobileNavItem({ active, onClick, icon }: { active: boolean, onClick: ()
       onClick={onClick}
       className="flex items-center justify-center h-11 w-11 shrink-0 active:scale-90 transition-transform"
     >
-      <div className={cn("transition-colors duration-300", active ? "text-slate-800 dark:text-white" : "text-slate-400 dark:text-[#7E7AAA]")}>
+      <div className={cn("transition-colors duration-300", active ? "text-slate-800 dark:text-white" : "text-slate-400 dark:text-[#9C98C8]")}>
         {React.cloneElement(icon as React.ReactElement, { strokeWidth: active ? 2.25 : 1.75, size: 26 })}
       </div>
     </button>
@@ -9490,20 +9615,20 @@ function MobileNavItem({ active, onClick, icon }: { active: boolean, onClick: ()
 function StatCard({ title, value, icon, trend, subValue }: { title: string, value: number, icon: React.ReactNode, trend?: 'up' | 'down', subValue?: string }) {
   const [intPart, decPart] = value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
   return (
-    <ShadcnCard className="border-none shadow-soft hover:shadow-deep transition-all duration-500 rounded-[1.75rem] group bg-white dark:bg-[#211E4A] overflow-hidden relative">
+    <ShadcnCard className="border-none shadow-soft hover:shadow-deep transition-all duration-500 rounded-[1.75rem] group bg-white dark:bg-[#312E68] overflow-hidden relative">
       <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-125 duration-700"></div>
       <CardContent className="p-6 relative z-10">
         <div className="flex items-center gap-4 mb-3">
           <div className="p-3 bg-accent/80 rounded-2xl group-hover:bg-primary group-hover:text-white transition-all duration-500 shadow-sm shrink-0">
             {React.cloneElement(icon as React.ReactElement, { strokeWidth: 2.5, size: 20 })}
           </div>
-          <p className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] tracking-tight truncate flex-1">{title}</p>
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] tracking-tight truncate flex-1">{title}</p>
         </div>
         <p className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] truncate">
-          R$ {intPart}<span className="text-slate-300 dark:text-[#6A6594]">,{decPart}</span>
+          R$ {intPart}<span className="text-slate-300 dark:text-[#8985B8]">,{decPart}</span>
         </p>
         {subValue && (
-          <p className="text-[11px] font-normal text-slate-500 dark:text-[#A8A4CC] mt-4 flex items-center gap-2 truncate bg-slate-50 dark:bg-[#2A2755] px-4 py-2 rounded-full w-fit group-hover:bg-primary/5 group-hover:text-primary transition-colors">
+          <p className="text-[11px] font-normal text-slate-500 dark:text-[#C0BCE2] mt-4 flex items-center gap-2 truncate bg-slate-50 dark:bg-[#3B3874] px-4 py-2 rounded-full w-fit group-hover:bg-primary/5 group-hover:text-primary transition-colors">
             <span className="w-2 h-2 rounded-full bg-primary/40"></span>
             {subValue}
           </p>
@@ -9624,7 +9749,7 @@ function TransactionItem({
     >
       <div
         onClick={onClick}
-        className="flex items-center justify-between gap-3 border border-slate-200/70 dark:border-white/10 rounded-full pl-3 pr-4 py-3 cursor-pointer active:scale-[0.99] transition-transform"
+        className="flex items-center justify-between gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-full pl-3 pr-4 py-3 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
           {categoryIcon ? (
@@ -9660,7 +9785,7 @@ function TransactionItem({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 overflow-hidden">
               {!hideDate && (
-                <span className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] tracking-tight shrink-0">
+                <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] tracking-tight shrink-0">
                   {formattedDate}
                 </span>
               )}
@@ -9677,16 +9802,16 @@ function TransactionItem({
                   <span className="text-[11px] leading-none">🤝</span>
                   <span className="flex -space-x-1.5">
                     {sharedWith.slice(0, 3).map((p, i) => (
-                      <PersonAvatar key={i} image={p.image} className="w-4 h-4 rounded-full ring-1 ring-white dark:ring-[#211E4A]" />
+                      <PersonAvatar key={i} image={p.image} className="w-4 h-4 rounded-full ring-1 ring-white dark:ring-[#312E68]" />
                     ))}
                   </span>
                 </span>
               ) : personName && (
-                <span className="text-[11px] font-normal text-slate-400 dark:text-[#9D99BC] truncate">· {personName}</span>
+                <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">· {personName}</span>
               )}
               {(cardName || transaction.linkedToCard) && (
                 <span
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-[#2A2755] shrink-0"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-[#3B3874] shrink-0"
                   title={[transaction.linkedToCard ? 'Receita vinculada à despesa' : '', cardName ? `Cartão ${cardName}` : ''].filter(Boolean).join(' · ')}
                 >
                   {transaction.linkedToCard && <span className="text-[11px] leading-none">🔗</span>}
@@ -9699,7 +9824,7 @@ function TransactionItem({
                 </span>
               )}
               {transaction.pendingSync && (
-                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 bg-slate-500/15 text-slate-500 dark:text-[#A8A4CC]">
+                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 bg-slate-500/15 text-slate-500 dark:text-[#C0BCE2]">
                   Aguardando envio
                 </span>
               )}
@@ -9737,7 +9862,7 @@ function TransactionItem({
               <button
                 type="button"
                 onClick={() => setAsking(false)}
-                className="w-8 h-8 rounded-full text-slate-400 dark:text-[#9D99BC] hover:bg-slate-100 dark:hover:bg-[#2A2755] flex items-center justify-center"
+                className="w-8 h-8 rounded-full text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] flex items-center justify-center"
                 aria-label="Cancelar"
               >
                 <X size={14} />
