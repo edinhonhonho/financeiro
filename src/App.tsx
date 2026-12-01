@@ -58,7 +58,9 @@ import {
   Upload,
   FileDown,
   Undo2,
-  Filter
+  Filter,
+  ListChecks,
+  Hourglass
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'motion/react';
 import {
@@ -1250,29 +1252,61 @@ export default function App() {
   const pressAmountDigit = (d: string) => setAmountInput(maskCurrency(amountInput.replace(/\D/g, '') + d));
   const backspaceAmountDigit = () => setAmountInput(maskCurrency(amountInput.replace(/\D/g, '').slice(0, -1)));
 
-  const handleExportGlobalCSV = () => {
-    if (transactions.length === 0) {
-      showAlert("Sem dados", "Não há lançamentos para exportar.");
+  // Exportação em CSV com filtros (período, cartão, pessoa, categoria, tipo e situação).
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exPeriod, setExPeriod] = useState<'all' | 'month' | 'range'>('all');
+  const [exMonth, setExMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [exFrom, setExFrom] = useState('');
+  const [exTo, setExTo] = useState('');
+  const [exCard, setExCard] = useState('all');
+  const [exPerson, setExPerson] = useState('all');
+  const [exCategory, setExCategory] = useState('all');
+  const [exType, setExType] = useState<'all' | 'income' | 'expense'>('all');
+  const [exStatus, setExStatus] = useState<'all' | 'actual' | 'planned'>('all');
+
+  const computeExportList = () => transactions.filter(t => {
+    if (exPeriod === 'month' && format(getTransactionEffectiveMonth(t), 'yyyy-MM') !== exMonth) return false;
+    if (exPeriod === 'range') {
+      if (exFrom && t.date < exFrom) return false;
+      if (exTo && t.date > exTo) return false;
+    }
+    if (exCard === 'none' ? !!t.cardId : exCard !== 'all' && t.cardId !== exCard) return false;
+    if (exPerson !== 'all' && t.payerPayee !== exPerson && !t.assignments?.some(a => a.personId === exPerson)) return false;
+    if (exCategory !== 'all' && t.category !== exCategory) return false;
+    if (exType === 'income' && t.type !== 'income') return false;
+    if (exType === 'expense' && t.type === 'income') return false;
+    if (exStatus !== 'all' && t.status !== exStatus) return false;
+    return true;
+  });
+
+  const handleExportCSV = () => {
+    if (exportList.length === 0) {
+      showAlert("Sem dados", "Nenhum lançamento corresponde a esses filtros.");
       return;
     }
-    const data = transactions.map(t => ({
+    const data = [...exportList].sort((a, b) => a.date.localeCompare(b.date)).map(t => ({
       Data: t.date,
       Descrição: t.description,
       Categoria: t.category,
-      Valor: t.amount,
-      Tipo: t.type === 'income' ? 'Receita' : (t.type === 'card_purchase' ? 'Despesa Cartão' : 'Despesa'),
+      // Estorno abate a fatura: sai com sinal de menos.
+      Valor: isCardRefund(t) ? -t.amount : t.amount,
+      Tipo: t.type === 'income' ? 'Receita' : isCardRefund(t) ? 'Estorno cartão' : (t.type === 'card_purchase' ? 'Despesa Cartão' : 'Despesa'),
       Status: t.status === 'actual' ? 'Confirmado' : 'Planejado',
       Pessoa: people.find(p => p.id === t.payerPayee)?.name || t.payerPayee,
-      Cartão: cards.find(c => c.id === t.cardId)?.name || ''
+      Cartão: cards.find(c => c.id === t.cardId)?.name || '',
+      Fatura: t.type === 'card_purchase' ? format(getTransactionEffectiveMonth(t), 'yyyy-MM') : ''
     }));
     const csv = Papa.unparse(data);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', `financeiro_completo_${format(new Date(), 'yyyy-MM-dd')}.csv`);
+    const suffix = exPeriod === 'month' ? exMonth : exPeriod === 'range' ? 'periodo' : 'completo';
+    link.setAttribute('download', `financeiro_${suffix}_${format(new Date(), 'yyyy-MM-dd')}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    setIsExportOpen(false);
   };
 
   // Auth Listener
@@ -2765,6 +2799,8 @@ export default function App() {
     return data;
   }, [transactions, people, cards, currentDate, onlyCompleted]);
 
+  const exportList = computeExportList();
+
   const handleSaveRefund = async () => {
     const card = cards.find(c => c.id === selectedCard) || cards[0];
     if (!user || !card || refundSaving) return;
@@ -3642,6 +3678,10 @@ export default function App() {
       await api.deletePerson(id);
       await loadPeople();
       setPersonToDelete(null);
+      // Volta para a lista de Pessoas em vez de seguir na página da pessoa apagada.
+      setShowPersonForm(false);
+      handleCancelEditPerson();
+      setSelectedPersonId(null);
     } catch (err) {
       handleSupabaseError(err, OperationType.DELETE, 'people');
       showAlert('Erro', 'Não foi possível excluir essa pessoa.');
@@ -3855,59 +3895,51 @@ export default function App() {
     handleConfirmTransaction(t.id, t.amount, format(new Date(), 'yyyy-MM-dd'), t.date);
   };
 
+  /**
+   * Ids que saem junto ao apagar `t`: ele, os reembolsos vinculados (nunca ficam
+   * órfãos) e, se `deleteAllFuture`, os seguintes da série (parcelas/recorrência).
+   */
+  const resolveDeleteIds = async (t: Transaction, deleteAllFuture: boolean): Promise<string[]> => {
+    if (!user) return [];
+    const isSeries = t.seriesId || t.recurrence !== 'none' || t.installments;
+    let base: Transaction[] = [t];
+    if (deleteAllFuture && isSeries) {
+      if (!t.seriesId) {
+        // Fallback delete for legacy without seriesId
+        base = transactions.filter(tx =>
+          tx.description === t.description &&
+          tx.amount === t.amount &&
+          tx.date >= t.date &&
+          (tx.recurrence !== 'none' || tx.installments)
+        );
+      } else {
+        // A série compartilha o seriesId com as receitas de reembolso — se o
+        // que foi apagado é uma dessas receitas, só as da mesma pessoa saem
+        // (senão apagaria as despesas originais junto).
+        base = (await api.fetchSeriesSiblings(user.id, t.seriesId)).filter(tx =>
+          tx.date >= t.date &&
+          (!t.linkedToCard || (!!tx.linkedToCard && tx.payerPayee === t.payerPayee))
+        );
+      }
+    }
+    const ids = new Set(base.map(tx => tx.id));
+    // Paralelo — um por um era lento numa série longa.
+    const linkedLists = await Promise.all(base.map(tx => api.fetchLinkedTransactions(user.id, tx.id)));
+    linkedLists.forEach(linked => linked.forEach(l => ids.add(l.id)));
+    return Array.from(ids);
+  };
+
   const handleDeleteTransaction = async (id: string, deleteAllFuture = false) => {
     if (!user || isDeletingTransaction) return;
     if (!requireOnline('Excluir um lançamento')) return;
     setIsDeletingTransaction(true);
     try {
-      // Find the transaction to see if it has linked entries
       const t = transactions.find(tx => tx.id === id);
-
-      // If it's a virtual bill- transaction, we might handle it differently but for now we just return
-      // (The UI should hide the delete button for virtual bills)
-      if (!t && id.startsWith('bill-')) return;
+      // Faturas virtuais (bill-) não existem no banco: a tela não oferece apagar.
       if (!t) return;
-
-      const isSeries = t.seriesId || t.recurrence !== 'none' || t.installments;
-
-      if (deleteAllFuture && isSeries) {
-        let txsToDelete: Transaction[] = [];
-        if (!t.seriesId) {
-          // Fallback delete for legacy without seriesId
-          txsToDelete = transactions.filter(tx =>
-            tx.description === t.description &&
-            tx.amount === t.amount &&
-            tx.date >= t.date &&
-            (tx.recurrence !== 'none' || tx.installments)
-          );
-        } else {
-          // A série compartilha o seriesId com as receitas de reembolso — se o
-          // que foi apagado é uma dessas receitas, só as da mesma pessoa saem
-          // (senão apagaria as despesas originais junto).
-          txsToDelete = (await api.fetchSeriesSiblings(user.id, t.seriesId)).filter(tx =>
-            tx.date >= t.date &&
-            (!t.linkedToCard || (!!tx.linkedToCard && tx.payerPayee === t.payerPayee))
-          );
-        }
-
-        const idsToDelete = new Set(txsToDelete.map(tx => tx.id));
-
-        // Reembolsos vinculados nunca ficam órfãos: sempre saem junto com a
-        // despesa (paralelo — um por um era lento numa série longa).
-        const linkedLists = await Promise.all(txsToDelete.map(tx => api.fetchLinkedTransactions(user.id, tx.id)));
-        linkedLists.forEach(linked => linked.forEach(l => idsToDelete.add(l.id)));
-
-        await api.deleteTransactions(Array.from(idsToDelete));
-        showAlert('Sucesso', 'Lançamentos apagados com sucesso.');
-      } else {
-        const idsToDelete = [id];
-
-        const linked = await api.fetchLinkedTransactions(user.id, id);
-        idsToDelete.push(...linked.map(l => l.id));
-
-        await api.deleteTransactions(idsToDelete);
-        showAlert('Sucesso', 'Lançamento apagado com sucesso.');
-      }
+      const idsToDelete = await resolveDeleteIds(t, deleteAllFuture);
+      await api.deleteTransactions(idsToDelete);
+      showAlert('Sucesso', deleteAllFuture && idsToDelete.length > 1 ? 'Lançamentos apagados com sucesso.' : 'Lançamento apagado com sucesso.');
 
       await loadTransactions();
       setIsDeleteDialogOpen(false);
@@ -3920,6 +3952,38 @@ export default function App() {
       showAlert('Não foi possível apagar', extractErrorMessage(err));
     } finally {
       setIsDeletingTransaction(false);
+    }
+  };
+
+  // Seleção para apagar vários de uma vez (Movimentações e fatura do cartão).
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const isSelectable = (t: Transaction) => !t.id.startsWith('bill-') && !t.id.startsWith('person-bill-') && !t.id.startsWith('shared-') && !t.pendingSync;
+  const exitSelectMode = () => { setSelectMode(false); setSelectedTxIds([]); setIsBulkDeleteOpen(false); };
+  const toggleSelected = (id: string) => setSelectedTxIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  const selectedTxs = transactions.filter(t => selectedTxIds.includes(t.id));
+  useEffect(() => { exitSelectMode(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, movTab, selectedCard, currentDate]);
+  const selectedHaveSeries = selectedTxs.some(t => t.seriesId || (t.recurrence && t.recurrence !== 'none') || t.installments);
+
+  const handleBulkDelete = async (deleteAllFuture: boolean) => {
+    if (!user || isBulkDeleting || selectedTxs.length === 0) return;
+    if (!requireOnline('Excluir lançamentos')) return;
+    setIsBulkDeleting(true);
+    try {
+      const lists = await Promise.all(selectedTxs.map(t => resolveDeleteIds(t, deleteAllFuture)));
+      const ids: string[] = Array.from(new Set<string>(lists.flat() as string[]));
+      await api.deleteTransactions(ids);
+      await loadTransactions();
+      exitSelectMode();
+      showAlert('Sucesso', `${ids.length} ${ids.length === 1 ? 'lançamento apagado' : 'lançamentos apagados'} com sucesso.`);
+    } catch (err) {
+      console.error('Erro ao apagar lançamentos:', err);
+      showAlert('Não foi possível apagar', extractErrorMessage(err));
+    } finally {
+      setIsBulkDeleting(false);
     }
   };
 
@@ -3947,7 +4011,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const anyOverlayOpen = isRegistrarOpen || !!confirmingTransaction || isProfileOpen || isCategoriasOpen ||
     isPessoasOpen || isNotificationsOpen || !!sharedTxDetail || showPersonForm || showCardForm ||
-    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
+    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
   const navRef = useRef({ fromPop: false, ignorePops: 0, overlayPushed: false, closedByPop: false, mounted: false });
   const backStateRef = useRef({ activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen });
   backStateRef.current = { activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen };
@@ -4724,7 +4788,7 @@ export default function App() {
               >
                 <PersonAvatar image={p.image} className="w-5 h-5 rounded-full" />
                 {p.name}
-                {p.temporary && <span className="text-[10px] font-medium rounded-full bg-primary/10 text-primary px-1.5 py-0.5">temporária</span>}
+                {p.temporary && <Hourglass size={12} strokeWidth={2.5} className="text-primary shrink-0" aria-label="Pessoa temporária" />}
               </button>
             );
           })}
@@ -5801,7 +5865,8 @@ export default function App() {
                   <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">{editingTransaction ? 'Editar lançamento' : 'Novo lançamento'}</DialogTitle>
                   <DialogDescription className="text-xs">Preencha o essencial à esquerda; repetição e pessoas ficam à direita.</DialogDescription>
                 </DialogHeader>
-                <div className="flex bg-white dark:bg-[#312E68] rounded-[14px] p-1 mt-4 w-fit shadow-sm">
+                <div className="flex items-center gap-3 mt-4">
+                <div className="flex bg-white dark:bg-[#312E68] rounded-[14px] p-1 w-fit shadow-sm">
                   <button
                     type="button"
                     onClick={() => setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })})}
@@ -5816,6 +5881,17 @@ export default function App() {
                   >
                     <ArrowUpCircle size={16} strokeWidth={2.5} /> Receita
                   </button>
+                  </div>
+                  {!editingTransaction && (
+                    <button
+                      type="button"
+                      onClick={() => { setIsRegistrarOpen(false); setIsBatchOpen(true); }}
+                      className="h-11 px-4 rounded-[14px] bg-white dark:bg-[#312E68] shadow-sm text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:text-primary flex items-center gap-2 transition-colors"
+                      title="Lançar vários de uma vez (Ctrl L)"
+                    >
+                      <Table2 size={16} /> Lançar em lote
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="text-right shrink-0 pr-8">
@@ -6222,6 +6298,61 @@ export default function App() {
                 </>
               );
             })()}
+          </DialogContent>
+        </Dialog>
+
+        {/* Barra de seleção para apagar vários */}
+        {selectMode && createPortal(
+          <div className="fixed bottom-24 md:bottom-8 left-1/2 md:left-[calc(50%+7.5rem)] -translate-x-1/2 z-[45] flex items-center gap-2 bg-slate-800 dark:bg-[#EDEAF9] text-white dark:text-[#252257] rounded-full pl-5 pr-2 py-2 shadow-deep max-w-[calc(100vw-2rem)]">
+            <span className="text-sm font-medium whitespace-nowrap">{selectedTxIds.length === 0 ? 'Toque nos lançamentos' : `${selectedTxIds.length} ${selectedTxIds.length === 1 ? 'selecionado' : 'selecionados'}`}</span>
+            <button type="button" onClick={exitSelectMode} className="h-9 px-3 rounded-full text-xs font-medium text-white/80 dark:text-[#252257]/80 hover:bg-white/10 dark:hover:bg-black/10">Cancelar</button>
+            <button
+              type="button"
+              disabled={selectedTxIds.length === 0}
+              onClick={() => setIsBulkDeleteOpen(true)}
+              className="h-9 px-4 rounded-full bg-rose-400 hover:bg-rose-500 text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Trash2 size={14} /> Apagar
+            </button>
+          </div>,
+          document.body
+        )}
+
+        <Dialog open={isBulkDeleteOpen} onOpenChange={setIsBulkDeleteOpen}>
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
+            <div className="p-7 space-y-6 text-center">
+              <div className="w-16 h-16 bg-rose-50 dark:bg-rose-500/10 rounded-full flex items-center justify-center mx-auto text-rose-400">
+                <Trash2 size={28} strokeWidth={2.5} />
+              </div>
+              <div className="space-y-1.5">
+                <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Apagar {selectedTxs.length} {selectedTxs.length === 1 ? 'lançamento' : 'lançamentos'}</DialogTitle>
+                <DialogDescription className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
+                  {selectedHaveSeries
+                    ? 'Há lançamentos parcelados ou recorrentes entre os selecionados. Como deseja prosseguir?'
+                    : 'Tem certeza? Esta ação não pode ser desfeita.'}
+                </DialogDescription>
+                <p className="text-xs font-normal text-rose-500/80 dark:text-rose-400/80">As receitas de reembolso vinculadas também serão apagadas.</p>
+              </div>
+              <div className="space-y-2">
+                {selectedHaveSeries ? (
+                  <>
+                    <button onClick={() => handleBulkDelete(false)} disabled={isBulkDeleting} className="w-full h-14 rounded-full font-medium bg-secondary text-secondary-foreground hover:bg-secondary/70 transition-all active:scale-95 disabled:opacity-50">
+                      Apagar somente os selecionados
+                    </button>
+                    <button onClick={() => handleBulkDelete(true)} disabled={isBulkDeleting} className="w-full h-14 rounded-full font-medium bg-rose-400 hover:bg-rose-500 text-white transition-all active:scale-95 disabled:opacity-50">
+                      {isBulkDeleting ? 'Apagando...' : 'Apagar também todos os seguintes'}
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => handleBulkDelete(false)} disabled={isBulkDeleting} className="w-full h-14 rounded-full font-medium bg-rose-400 hover:bg-rose-500 text-white transition-all active:scale-95 disabled:opacity-50">
+                    {isBulkDeleting ? 'Apagando...' : 'Confirmar exclusão'}
+                  </button>
+                )}
+                <button onClick={() => setIsBulkDeleteOpen(false)} disabled={isBulkDeleting} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50">
+                  Voltar
+                </button>
+              </div>
+            </div>
           </DialogContent>
         </Dialog>
 
@@ -7324,6 +7455,14 @@ export default function App() {
 
                 <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="md:flex-1 md:max-w-sm lg:hidden" />
                 <SortControl by={movSortBy} dir={movSortDir} onBy={setMovSortBy} onDir={() => setMovSortDir(d => d === 'desc' ? 'asc' : 'desc')} />
+                {movTab === 'movimentacoes' && <button
+                  type="button"
+                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+                  className={cn("h-10 px-4 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0", selectMode ? "bg-primary text-white" : "bg-slate-100 dark:bg-[#3B3874] text-slate-500 dark:text-[#C0BCE2] hover:text-primary")}
+                  title="Selecionar vários para apagar"
+                >
+                  <ListChecks size={15} /> {selectMode ? 'Cancelar seleção' : 'Selecionar'}
+                </button>}
                 </div>
               </div>
 
@@ -7506,6 +7645,7 @@ export default function App() {
                                 cardColor={card?.color}
                                 onClick={() => handleTransactionClick(t)}
                                 onQuickConfirm={() => handleQuickConfirm(t)}
+                                selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
                               />
                             </div>
                           );
@@ -8160,6 +8300,14 @@ export default function App() {
                                     <div className="flex flex-wrap items-center gap-2">
                                       <SearchBar value={cardSearchQuery} onChange={setCardSearchQuery} placeholder="Buscar compra ou valor" className="hidden lg:block lg:w-72" />
                                       <SortControl by={cardSortBy} dir={cardSortDir} onBy={setCardSortBy} onDir={() => setCardSortDir(d => d === 'desc' ? 'asc' : 'desc')} dateLabel="Data" />
+                                      <button
+                  type="button"
+                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+                  className={cn("h-10 px-4 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0", selectMode ? "bg-primary text-white" : "bg-slate-100 dark:bg-[#3B3874] text-slate-500 dark:text-[#C0BCE2] hover:text-primary")}
+                  title="Selecionar vários para apagar"
+                >
+                  <ListChecks size={15} /> {selectMode ? 'Cancelar seleção' : 'Selecionar'}
+                </button>
                                     </div>
                                   )}
                                   {cardBillItems.length === 0 ? (
@@ -8192,6 +8340,7 @@ export default function App() {
                                               hideStatus
                                               sharedWith={sharedWithOf(t)}
                                               categoryIcon={isCardRefund(t) ? '↩️' : (categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON)}
+                                              selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
                                             />
                                           </React.Fragment>
                                         );
@@ -8454,7 +8603,7 @@ export default function App() {
                                   role="button"
                                   tabIndex={0}
                                   className={cn(
-                                    "hidden lg:flex items-center gap-3 rounded-2xl pl-2.5 pr-2 py-2 cursor-pointer group transition-all",
+                                    "relative hidden lg:flex items-center gap-3 rounded-2xl px-3 py-2 cursor-pointer group transition-all",
                                     selected ? "bg-primary/10 ring-1 ring-primary/40" : "bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#3B3874]"
                                   )}
                                 >
@@ -8462,22 +8611,28 @@ export default function App() {
                                     <PersonAvatar image={person.image} className="w-9 h-9 rounded-full border-2 border-white dark:border-[#312E68]" />
                                   </span>
                                   <div className="min-w-0 flex-1">
-                                    <p className={cn("text-sm truncate", selected ? "font-medium text-primary" : "font-medium text-slate-700 dark:text-[#EDEAF9]")}>{person.name}</p>
+                                    <p className={cn("text-sm truncate flex items-center gap-1.5", selected ? "font-medium text-primary" : "font-medium text-slate-700 dark:text-[#EDEAF9]")}>
+                                      <span className="truncate">{person.name}</span>
+                                      {person.temporary && <Hourglass size={12} strokeWidth={2.5} className="shrink-0 opacity-70" aria-label="Pessoa temporária" />}
+                                    </p>
                                     <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
-                                      {person.temporary ? 'Temporária · ' : ''}{monthCharges.balance > 0 ? `${firstName} te deve` : monthCharges.balance < 0 ? 'Você deve' : 'Quites'}
+                                      {monthCharges.balance > 0 ? 'Te deve' : monthCharges.balance < 0 ? 'Você deve' : 'Quites'}
                                     </p>
                                   </div>
-                                  <span className={cn("text-sm font-medium tabular-nums shrink-0", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#7E7AB0]")}>
+                                  <span className={cn("text-sm font-medium tabular-nums shrink-0 text-right", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#7E7AB0]")}>
                                     {monthCharges.balance === 0 ? '—' : `R$ ${Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                                   </span>
-                                  {!person.temporary && <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
-                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-300 dark:text-[#9C98C8] opacity-0 group-hover:opacity-100 hover:text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-opacity shrink-0"
-                                    aria-label="Editar pessoa"
-                                  >
-                                    <Pencil size={13} strokeWidth={2.5} />
-                                  </button>}
+                                  {!person.temporary && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); handleEditPersonClick(person); setShowPersonForm(true); }}
+                                      className="absolute -top-2 -right-1.5 w-6 h-6 rounded-full bg-white dark:bg-[#46427F] shadow-soft flex items-center justify-center text-slate-400 dark:text-[#C0BCE2] opacity-0 group-hover:opacity-100 hover:text-primary transition-opacity"
+                                      aria-label="Editar pessoa"
+                                      title="Editar pessoa"
+                                    >
+                                      <Pencil size={11} strokeWidth={2.5} />
+                                    </button>
+                                  )}
                                 </div>
                               );
                             })()}
@@ -8494,7 +8649,7 @@ export default function App() {
                               </svg>
                               <div className="flex items-center justify-between relative z-10 gap-2 min-h-8">
                                 {person.temporary ? (
-                                  <span className="px-2.5 py-1 rounded-full bg-white/25 text-white text-[10px] font-medium">Temporária</span>
+                                  <span className="w-8 h-8 rounded-full bg-white/25 text-white flex items-center justify-center" title="Pessoa temporária: só aparece nos meses com valores" aria-label="Pessoa temporária"><Hourglass size={14} strokeWidth={2.5} /></span>
                                 ) : (
                                 <button
                                   type="button"
@@ -8630,7 +8785,7 @@ export default function App() {
                             };
                             return (
                               <div className="space-y-5">
-                                <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:rounded-2xl lg:py-3 lg:px-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
+                                <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:rounded-[1.1rem] lg:py-3 lg:px-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
                                   <div className="space-y-3 lg:space-y-0.5 lg:min-w-0">
                                     <div className="flex items-center justify-between gap-3 lg:justify-start lg:gap-2.5">
                                       <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">
@@ -9167,7 +9322,7 @@ export default function App() {
               </div>
 
               <div className="space-y-2 pt-2">
-                <button className="w-full h-14 rounded-full font-medium bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#3B3874] flex items-center justify-between px-6 transition-colors" onClick={handleExportGlobalCSV}>
+                <button className="w-full h-14 rounded-full font-medium bg-card shadow-soft hover:bg-slate-50 dark:hover:bg-[#3B3874] flex items-center justify-between px-6 transition-colors" onClick={() => { setIsDataModalOpen(false); setIsExportOpen(true); }}>
                   <div className="flex items-center gap-3">
                     <Download size={18} className="text-primary" />
                     <span>Exportar CSV</span>
@@ -9190,6 +9345,91 @@ export default function App() {
               <button onClick={() => setIsDataModalOpen(false)} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors mt-2">
                 Voltar
               </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Exportar CSV com filtros */}
+        <Dialog open={isExportOpen} onOpenChange={setIsExportOpen}>
+          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] max-h-[90dvh] flex flex-col">
+            <div className="p-6 pb-3 shrink-0">
+              <DialogHeader>
+                <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Exportar CSV</DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">Escolha o que entra no arquivo. Estornos saem com sinal de menos.</DialogDescription>
+              </DialogHeader>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-2 space-y-4">
+              {(() => {
+                const field = "h-11 w-full rounded-xl border-none bg-white dark:bg-[#312E68] shadow-sm px-3 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none focus:ring-2 focus:ring-primary/20";
+                const lab = "text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1";
+                return (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className={lab}>Período</Label>
+                      <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full">
+                        {([['all', 'Tudo'], ['month', 'Um mês'], ['range', 'Entre datas']] as const).map(([k, l]) => (
+                          <button key={k} type="button" onClick={() => setExPeriod(k)} className={cn("flex-1 h-9 rounded-full text-xs font-medium transition-all", exPeriod === k ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
+                        ))}
+                      </div>
+                      {exPeriod === 'month' && <input type="month" className={field} value={exMonth} onChange={(e) => setExMonth(e.target.value)} />}
+                      {exPeriod === 'range' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1"><span className="text-[10px] text-slate-400 dark:text-[#B4B0D8] ml-1">De</span><input type="date" className={field} value={exFrom} onChange={(e) => setExFrom(e.target.value)} /></label>
+                          <label className="space-y-1"><span className="text-[10px] text-slate-400 dark:text-[#B4B0D8] ml-1">Até</span><input type="date" className={field} value={exTo} onChange={(e) => setExTo(e.target.value)} /></label>
+                        </div>
+                      )}
+                      {exPeriod === 'month' && <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1">Compras no cartão entram pelo mês da fatura.</p>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className={lab}>Cartão</Label>
+                        <select className={field} value={exCard} onChange={(e) => setExCard(e.target.value)}>
+                          <option value="all">Todos</option>
+                          <option value="none">Sem cartão</option>
+                          {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className={lab}>Pessoa</Label>
+                        <select className={field} value={exPerson} onChange={(e) => setExPerson(e.target.value)}>
+                          <option value="all">Todas</option>
+                          {people.map(pp => <option key={pp.id} value={pp.id}>{pp.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className={lab}>Categoria</Label>
+                        <select className={field} value={exCategory} onChange={(e) => setExCategory(e.target.value)}>
+                          <option value="all">Todas</option>
+                          {categories.map(c => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className={lab}>Tipo</Label>
+                        <select className={field} value={exType} onChange={(e) => setExType(e.target.value as typeof exType)}>
+                          <option value="all">Receitas e despesas</option>
+                          <option value="income">Só receitas</option>
+                          <option value="expense">Só despesas</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1.5 col-span-2">
+                        <Label className={lab}>Situação</Label>
+                        <select className={field} value={exStatus} onChange={(e) => setExStatus(e.target.value as typeof exStatus)}>
+                          <option value="all">Todas</option>
+                          <option value="actual">Só pagos / recebidos</option>
+                          <option value="planned">Só previstos</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+            <div className="p-6 pt-3 shrink-0 space-y-2">
+              <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] text-center">{exportList.length} {exportList.length === 1 ? 'lançamento será exportado' : 'lançamentos serão exportados'}</p>
+              <button onClick={handleExportCSV} disabled={exportList.length === 0} className="w-full h-13 py-3.5 rounded-full font-medium bg-primary text-white hover:bg-primary/90 disabled:opacity-40 transition-all active:scale-95 flex items-center justify-center gap-2">
+                <Download size={16} /> Baixar CSV
+              </button>
+              <button onClick={() => { setIsExportOpen(false); setIsDataModalOpen(true); }} className="w-full h-11 rounded-full text-sm font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors">Voltar</button>
             </div>
           </DialogContent>
         </Dialog>
@@ -9801,9 +10041,11 @@ function TransactionItem({
   hideStatus = false,
   categoryIcon,
   statusBadge,
-  sharedWith
+  sharedWith,
+  selection
 }: {
   transaction: Transaction,
+  selection?: { checked: boolean; disabled?: boolean; onToggle: () => void },
   personName?: string,
   sharedWith?: Array<{ name: string; image?: string }>,
   cardName?: string,
@@ -9816,7 +10058,7 @@ function TransactionItem({
   statusBadge?: { label: string; tone: 'done' | 'open' | 'waiting' }
 }) {
   const formattedDate = format(parseISO(transaction.date), 'dd/MM/yyyy', { locale: ptBR });
-  const canConfirm = !!onQuickConfirm && transaction.status !== 'actual' && !transaction.id.startsWith('bill-') && !transaction.id.startsWith('person-bill-') && !(transaction.id.startsWith('shared-') && transaction.type === 'income');
+  const canConfirm = !selection && !!onQuickConfirm && transaction.status !== 'actual' && !transaction.id.startsWith('bill-') && !transaction.id.startsWith('person-bill-') && !(transaction.id.startsWith('shared-') && transaction.type === 'income');
   // No computador não há arrastar: um "check" à direita pede confirmação.
   const isDesktop = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px) and (pointer: fine)').matches;
   const [asking, setAsking] = useState(false);
@@ -9830,10 +10072,24 @@ function TransactionItem({
       onConfirm={() => onQuickConfirm?.()}
     >
       <div
-        onClick={onClick}
-        className="flex items-center justify-between gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-full pl-3 pr-4 py-3 cursor-pointer active:scale-[0.99] transition-transform"
+        onClick={selection ? (selection.disabled ? undefined : selection.onToggle) : onClick}
+        className={cn(
+          "flex items-center justify-between gap-3 border rounded-full pl-3 pr-4 py-3 active:scale-[0.99] transition-all",
+          selection?.disabled ? "opacity-50 cursor-not-allowed border-slate-200/70 dark:border-white/[0.15]" : "cursor-pointer",
+          selection?.checked ? "border-primary bg-primary/5 dark:bg-primary/10" : !selection?.disabled && "border-slate-200/70 dark:border-white/[0.15]"
+        )}
       >
         <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
+          {selection && (
+            <span
+              role="checkbox"
+              aria-checked={selection.checked}
+              aria-disabled={selection.disabled}
+              className={cn("w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors", selection.checked ? "bg-primary border-primary text-white" : "border-slate-300 dark:border-[#7E7AB0]")}
+            >
+              {selection.checked && <Check size={13} strokeWidth={3.5} />}
+            </span>
+          )}
           {categoryIcon ? (
             <div className="w-6 h-6 flex items-center justify-center shrink-0 text-base">
               {categoryIcon}
