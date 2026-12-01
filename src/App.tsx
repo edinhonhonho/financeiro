@@ -648,31 +648,67 @@ function AmountCalculator({
   );
 }
 
-function SortControl({ by, dir, onBy, onDir, dateLabel = 'Vencimento' }: { by: 'date' | 'amount'; dir: 'desc' | 'asc'; onBy: (v: 'date' | 'amount') => void; onDir: () => void; dateLabel?: string }) {
+/**
+ * Ordenar: um botão só ("Data ↓") que abre as quatro opções. Serve para
+ * Movimentações, fatura do cartão e Pessoas.
+ */
+function SortMenu({ by, dir, onChange, dateLabel = 'Data' }: { by: 'date' | 'amount'; dir: 'desc' | 'asc'; onChange: (by: 'date' | 'amount', dir: 'desc' | 'asc') => void; dateLabel?: string }) {
+  const [open, setOpen] = useState(false);
+  const options: Array<[('date' | 'amount'), ('desc' | 'asc'), string]> = [
+    ['date', 'desc', `${dateLabel} · mais recente primeiro`],
+    ['date', 'asc', `${dateLabel} · mais antiga primeiro`],
+    ['amount', 'desc', 'Valor · maior primeiro'],
+    ['amount', 'asc', 'Valor · menor primeiro']
+  ];
   return (
-    <div className="flex items-center gap-1.5 shrink-0">
-      <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner" role="group" aria-label="Ordenar por">
-        {([['date', dateLabel], ['amount', 'Valor']] as const).map(([key, label]) => (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
           <button
-            key={key}
             type="button"
-            onClick={() => onBy(key)}
-            className={cn("px-3.5 py-2 rounded-full text-xs font-medium transition-all", by === key ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}
+            className="h-10 px-3 sm:pl-3.5 rounded-full bg-slate-100 dark:bg-[#3B3874] text-slate-600 dark:text-[#D8D5F2] hover:text-primary text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0"
+            aria-label="Ordenar"
+            title="Ordenar"
           >
-            {label}
+            <ArrowUpDown size={14} />
+            <span className="hidden sm:inline">{by === 'date' ? dateLabel : 'Valor'}</span>
+            {dir === 'desc' ? <ArrowDown size={13} strokeWidth={2.5} className="text-primary" /> : <ArrowUp size={13} strokeWidth={2.5} className="text-primary" />}
           </button>
-        ))}
-      </div>
-      <button
-        type="button"
-        onClick={onDir}
-        className="h-9 w-9 rounded-full bg-slate-100 dark:bg-[#46427F] text-primary flex items-center justify-center"
-        aria-label={dir === 'desc' ? 'Ordem decrescente' : 'Ordem crescente'}
-        title={by === 'date' ? (dir === 'desc' ? 'Mais recentes primeiro' : 'Mais antigos primeiro') : (dir === 'desc' ? 'Maiores primeiro' : 'Menores primeiro')}
-      >
-        {dir === 'desc' ? <ArrowDown size={15} strokeWidth={2.5} /> : <ArrowUp size={15} strokeWidth={2.5} />}
-      </button>
-    </div>
+        }
+      />
+      <PopoverContent side="bottom" align="end" sideOffset={8} className="w-64 p-1.5 gap-0.5 rounded-2xl border-none shadow-deep bg-white dark:bg-[#312E68] ring-1 ring-slate-200/70 dark:ring-white/[0.15] z-[80]">
+        {options.map(([k, d, label]) => {
+          const active = by === k && dir === d;
+          return (
+            <button
+              key={`${k}-${d}`}
+              type="button"
+              onClick={() => { onChange(k, d); setOpen(false); }}
+              className={cn("w-full h-10 rounded-xl px-3 flex items-center justify-between gap-2 text-left text-[13px] transition-colors", active ? "bg-primary/10 text-primary font-medium" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]")}
+            >
+              {label}
+              {active && <Check size={14} strokeWidth={3} />}
+            </button>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Botão discreto para entrar/sair do modo de seleção (apagar vários). */
+function SelectToggle({ active, onClick }: { active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={active ? 'Cancelar seleção' : 'Selecionar vários'}
+      title={active ? 'Cancelar seleção' : 'Selecionar vários'}
+      className={cn("w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0", active ? "bg-primary/15 text-primary" : "text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-primary")}
+    >
+      <ListChecks size={17} />
+    </button>
   );
 }
 
@@ -936,6 +972,8 @@ export default function App() {
   const [cardSortBy, setCardSortBy] = useState<'date' | 'amount'>('date');
   const [cardSortDir, setCardSortDir] = useState<'desc' | 'asc'>('desc');
   const [personSearchQuery, setPersonSearchQuery] = useState('');
+  const [personSortBy, setPersonSortBy] = useState<'date' | 'amount'>('date');
+  const [personSortDir, setPersonSortDir] = useState<'desc' | 'asc'>('asc');
   const [selectedCard, setSelectedCard] = useState<string | null>(() => {
     try { return localStorage.getItem('financeiro:selectedCard') || null; } catch { return null; }
   });
@@ -3965,7 +4003,7 @@ export default function App() {
   const toggleSelected = (id: string) => setSelectedTxIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const selectedTxs = transactions.filter(t => selectedTxIds.includes(t.id));
   useEffect(() => { exitSelectMode(); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, movTab, selectedCard, currentDate]);
+  }, [activeTab, movTab, selectedCard, selectedPersonId, currentDate]);
   const selectedHaveSeries = selectedTxs.some(t => t.seriesId || (t.recurrence && t.recurrence !== 'none') || t.installments);
 
   const handleBulkDelete = async (deleteAllFuture: boolean) => {
@@ -4942,7 +4980,7 @@ export default function App() {
   // `position: fixed` passa a ser relativo à aba e muda de altura conforme a página.
   const isDesktopNow = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
   const floatingMonthPicker = createPortal(
-  <div className="fixed bottom-24 right-6 md:bottom-12 md:right-32 z-30 flex items-center gap-0.5 bg-white dark:bg-[#312E68] rounded-full p-1.5 border border-slate-200/70 dark:border-white/[0.15] shadow-[0_1px_2px_rgba(60,50,120,0.08),0_4px_12px_-4px_rgba(60,50,120,0.18)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_-4px_rgba(0,0,0,0.4)]">
+  <div className="fixed bottom-24 right-6 md:bottom-8 md:right-[112px] z-30 flex items-center gap-0.5 bg-white dark:bg-[#312E68] rounded-full p-1.5 border border-slate-200/70 dark:border-white/[0.15] shadow-[0_1px_2px_rgba(60,50,120,0.08),0_4px_12px_-4px_rgba(60,50,120,0.18)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_-4px_rgba(0,0,0,0.4)]">
     <button
       type="button"
       onClick={prevMonth}
@@ -5842,7 +5880,7 @@ export default function App() {
         </Dialog>
       </div>
 
-      <div className="fixed bottom-10 right-10 z-50 hidden md:block">
+      <div className="fixed bottom-6 right-8 z-50 hidden md:block">
         <Dialog open={isRegistrarOpen && window.innerWidth >= 768} onOpenChange={setIsRegistrarOpen}>
           {/* Desktop FAB */}
           <DialogTrigger 
@@ -7415,54 +7453,31 @@ export default function App() {
                 </div>
                 </div>
 
-                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="hidden lg:block lg:w-96" />
-
-                <div className="space-y-5 md:space-y-0 md:flex md:items-center md:gap-3 lg:ml-auto">
-                {movTab === 'movimentacoes' && (
-                  <div className="flex items-center gap-2" role="group" aria-label="Filtrar Tudo por situação">
-                    <span className="flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] whitespace-nowrap"><Filter size={12} strokeWidth={2.5} />Situação</span>
-                  <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full shadow-inner w-fit">
-                    <button
-                      onClick={() => setMovStatusFilter('all')}
-                      className={cn(
-                        "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'all' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
-                      )}
-                    >
-                      Todas
-                    </button>
-                    <button
-                      onClick={() => setMovStatusFilter('planned')}
-                      className={cn(
-                        "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'planned' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
-                      )}
-                    >
-                      Previsto
-                    </button>
-                    <button
-                      onClick={() => setMovStatusFilter('actual')}
-                      className={cn(
-                        "px-4 py-2 rounded-full text-xs font-medium transition-all",
-                        movStatusFilter === 'actual' ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
-                      )}
-                    >
-                      Pago
-                    </button>
-                  </div>
-                  </div>
-                )}
-
-                <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="md:flex-1 md:max-w-sm lg:hidden" />
-                <SortControl by={movSortBy} dir={movSortDir} onBy={setMovSortBy} onDir={() => setMovSortDir(d => d === 'desc' ? 'asc' : 'desc')} />
-                {movTab === 'movimentacoes' && <button
-                  type="button"
-                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-                  className={cn("h-10 px-4 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0", selectMode ? "bg-primary text-white" : "bg-slate-100 dark:bg-[#3B3874] text-slate-500 dark:text-[#C0BCE2] hover:text-primary")}
-                  title="Selecionar vários para apagar"
-                >
-                  <ListChecks size={15} /> {selectMode ? 'Cancelar seleção' : 'Selecionar'}
-                </button>}
+                {/* Barra de ferramentas: busca, filtro de situação, ordenar e selecionar */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-3 lg:basis-full lg:gap-3">
+                  <SearchBar value={movSearchQuery} onChange={setMovSearchQuery} placeholder="Buscar movimentação ou valor" className="w-full lg:w-80 lg:flex-none" />
+                  {movTab === 'movimentacoes' && (
+                    <div className="flex items-center bg-slate-100 dark:bg-[#3B3874] p-1 rounded-full min-w-0" role="group" aria-label="Filtrar Tudo por situação" title="Filtrar por situação">
+                      <Filter size={13} strokeWidth={2.5} className="mx-2 shrink-0 text-slate-400 dark:text-[#B4B0D8]" aria-hidden="true" />
+                      {([['all', 'Todas'], ['planned', 'Previstas'], ['actual', 'Pagas']] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setMovStatusFilter(key)}
+                          aria-pressed={movStatusFilter === key}
+                          className={cn("h-8 px-2.5 sm:px-3 lg:px-3.5 rounded-full text-xs font-medium transition-all", movStatusFilter === key ? "bg-white dark:bg-[#4C4887] text-primary shadow-sm" : "text-slate-500 dark:text-[#B4B0D8] hover:text-slate-700 dark:hover:text-[#EDEAF9]")}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {movTab === 'movimentacoes' && (
+                    <div className="flex items-center gap-1 ml-auto">
+                      <SortMenu by={movSortBy} dir={movSortDir} dateLabel="Vencimento" onChange={(by, dir) => { setMovSortBy(by); setMovSortDir(dir); }} />
+                      <SelectToggle active={selectMode} onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))} />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -7601,7 +7616,7 @@ export default function App() {
               </div>
 
               {/* Movimentações */}
-              <div className="space-y-6 lg:col-span-8 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-3 lg:pb-24">
+              <div className="space-y-6 lg:col-span-8 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:overscroll-contain lg:pr-3 lg:pb-20">
                 {movTab === 'movimentacoes' && (
                   <>
                     <div className="grid grid-cols-2 gap-3 lg:hidden">
@@ -7793,7 +7808,7 @@ export default function App() {
 
 
               {/* Resumo lateral (só no computador) */}
-              <aside className="hidden lg:block lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pb-24 space-y-3">
+              <aside className="hidden lg:block lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 space-y-3">
                 {(() => {
                   const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                   const pay = movimentacoesLists.aPagar;
@@ -7983,9 +7998,9 @@ export default function App() {
                 )}
               </div>
 
-              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
                 {showCardForm ? (
-                  <div className="space-y-4 lg:max-w-xl">
+                  <div className="space-y-4 lg:max-w-xl lg:h-full lg:overflow-y-auto scroll-quiet lg:pb-8">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
@@ -8097,7 +8112,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-10 lg:items-stretch lg:h-full lg:grid-rows-[minmax(0,1fr)]">
-                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5 lg:pb-24">
+                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5">
                     <div
                       ref={cardsCarouselRef}
                       onScroll={handleCardsCarouselScroll}
@@ -8187,7 +8202,7 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pb-24 lg:pr-2">
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:pr-2">
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
@@ -8299,15 +8314,10 @@ export default function App() {
                                   {cardBillItems.length > 0 && (
                                     <div className="flex flex-wrap items-center gap-2">
                                       <SearchBar value={cardSearchQuery} onChange={setCardSearchQuery} placeholder="Buscar compra ou valor" className="hidden lg:block lg:w-72" />
-                                      <SortControl by={cardSortBy} dir={cardSortDir} onBy={setCardSortBy} onDir={() => setCardSortDir(d => d === 'desc' ? 'asc' : 'desc')} dateLabel="Data" />
-                                      <button
-                  type="button"
-                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-                  className={cn("h-10 px-4 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0", selectMode ? "bg-primary text-white" : "bg-slate-100 dark:bg-[#3B3874] text-slate-500 dark:text-[#C0BCE2] hover:text-primary")}
-                  title="Selecionar vários para apagar"
-                >
-                  <ListChecks size={15} /> {selectMode ? 'Cancelar seleção' : 'Selecionar'}
-                </button>
+                                      <div className="flex items-center gap-1 ml-auto">
+                                        <SortMenu by={cardSortBy} dir={cardSortDir} dateLabel="Data" onChange={(by, dir) => { setCardSortBy(by); setCardSortDir(dir); }} />
+                                        <SelectToggle active={selectMode} onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))} />
+                                      </div>
                                     </div>
                                   )}
                                   {cardBillItems.length === 0 ? (
@@ -8547,9 +8557,9 @@ export default function App() {
                 )}
               </div>
 
-              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+              <div className="space-y-6 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
                 {showPersonForm ? (
-                  <div className="space-y-4 lg:max-w-xl">
+                  <div className="space-y-4 lg:max-w-xl lg:h-full lg:overflow-y-auto scroll-quiet lg:pb-8">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
@@ -8582,7 +8592,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 lg:items-stretch lg:h-full lg:grid-rows-[minmax(0,1fr)]">
-                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5 lg:pb-24">
+                  <div className="space-y-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:scrollbar-hide lg:p-2.5">
                     <div
                       ref={peopleCarouselRef}
                       onScroll={handlePeopleCarouselScroll}
@@ -8716,7 +8726,7 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pb-24 lg:pr-2">
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:pr-2">
                     {sortedPeople.length > 0 && (() => {
                       const activePerson = sortedPeople.find(p => p.id === selectedPersonId) || sortedPeople[0];
                       const selectedMonthKey = format(selectedChargeDate, 'yyyy-MM');
@@ -8753,7 +8763,11 @@ export default function App() {
                             // Pendentes primeiro (são o que forma o saldo); os já quitados
                             // ficam embaixo, marcados e esmaecidos.
                             const renderList = (fullList: typeof charges.items, owedToMe: boolean) => {
-                              const list = fullList.filter(t => matchesQuery(personSearchQuery, t.description, t.category, t.amount));
+                              const sign = personSortDir === 'asc' ? 1 : -1;
+                              const list = fullList
+                                .filter(t => matchesQuery(personSearchQuery, t.description, t.category, t.amount))
+                                .slice()
+                                .sort((a, b) => sign * (personSortBy === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date)));
                               const pendingList = list.filter(t => t.status !== 'actual');
                               const doneList = list.filter(t => t.status === 'actual');
                               const row = (t: typeof list[number]) => (
@@ -8763,6 +8777,7 @@ export default function App() {
                                     onClick={() => handleTransactionClick(t)}
                                     hideStatus
                                     categoryIcon={categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON}
+                                    selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
                                     statusBadge={t.status === 'actual'
                                       ? { label: owedToMe ? 'Recebido' : 'Pago', tone: 'done' }
                                       : t.sharedPaidAt
@@ -8852,7 +8867,13 @@ export default function App() {
                                 </div>
 
                                 {hasAny && (
-                                  <SearchBar value={personSearchQuery} onChange={setPersonSearchQuery} placeholder="Buscar lançamentos com a pessoa" className="hidden lg:block lg:max-w-sm" />
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <SearchBar value={personSearchQuery} onChange={setPersonSearchQuery} placeholder="Buscar lançamento ou valor" className="hidden lg:block lg:w-72" />
+                                    <div className="flex items-center gap-1 ml-auto">
+                                      <SortMenu by={personSortBy} dir={personSortDir} dateLabel="Data" onChange={(by, dir) => { setPersonSortBy(by); setPersonSortDir(dir); }} />
+                                      <SelectToggle active={selectMode} onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))} />
+                                    </div>
+                                  </div>
                                 )}
 
                                 {!hasAny && (

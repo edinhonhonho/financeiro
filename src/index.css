@@ -203,6 +203,13 @@ body {
     scrollbar-width: none;
   }
 
+  /* Barra de rolagem discreta: só aparece ao passar o mouse sobre a área. */
+  .scroll-quiet { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .scroll-quiet:hover { scrollbar-color: rgba(138, 127, 245, 0.45) transparent; }
+  .scroll-quiet::-webkit-scrollbar { width: 8px; }
+  .scroll-quiet::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+  .scroll-quiet:hover::-webkit-scrollbar-thumb { background: rgba(138, 127, 245, 0.45); }
+
   .fade-edge-x {
     mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
   }
