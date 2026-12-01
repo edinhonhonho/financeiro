@@ -676,7 +676,7 @@ function SortMenu({ by, dir, onChange, dateLabel = 'Data' }: { by: 'date' | 'amo
           </button>
         }
       />
-      <PopoverContent side="bottom" align="end" sideOffset={8} className="w-64 p-1.5 gap-0.5 rounded-2xl border-none shadow-deep bg-white dark:bg-[#312E68] ring-1 ring-slate-200/70 dark:ring-white/[0.15] z-[80]">
+      <PopoverContent side="bottom" align="end" sideOffset={8} className="w-[19rem] p-1.5 gap-0.5 rounded-[0.9rem] border-none shadow-deep bg-white dark:bg-[#312E68] ring-1 ring-slate-200/70 dark:ring-white/[0.15] z-[80]">
         {options.map(([k, d, label]) => {
           const active = by === k && dir === d;
           return (
@@ -684,7 +684,7 @@ function SortMenu({ by, dir, onChange, dateLabel = 'Data' }: { by: 'date' | 'amo
               key={`${k}-${d}`}
               type="button"
               onClick={() => { onChange(k, d); setOpen(false); }}
-              className={cn("w-full h-10 rounded-xl px-3 flex items-center justify-between gap-2 text-left text-[13px] transition-colors", active ? "bg-primary/10 text-primary font-medium" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]")}
+              className={cn("w-full h-10 rounded-[0.6rem] px-3 flex items-center justify-between gap-2 text-left text-[13px] whitespace-nowrap transition-colors", active ? "bg-primary/10 text-primary font-medium" : "text-slate-600 dark:text-[#D8D5F2] hover:bg-slate-50 dark:hover:bg-[#3B3874]")}
             >
               {label}
               {active && <Check size={14} strokeWidth={3} />}
@@ -705,7 +705,7 @@ function SelectToggle({ active, onClick }: { active: boolean; onClick: () => voi
       aria-pressed={active}
       aria-label={active ? 'Cancelar seleção' : 'Selecionar vários'}
       title={active ? 'Cancelar seleção' : 'Selecionar vários'}
-      className={cn("w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0", active ? "bg-primary/15 text-primary" : "text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-primary")}
+      className={cn("hidden md:flex w-10 h-10 rounded-full items-center justify-center transition-colors shrink-0", active ? "bg-primary/15 text-primary" : "text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#3B3874] hover:text-primary")}
     >
       <ListChecks size={17} />
     </button>
@@ -3999,6 +3999,7 @@ export default function App() {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const isSelectable = (t: Transaction) => !t.id.startsWith('bill-') && !t.id.startsWith('person-bill-') && !t.id.startsWith('shared-') && !t.pendingSync;
+  const startSelectWith = (t: Transaction) => { if (selectMode || !isSelectable(t)) return; setSelectMode(true); setSelectedTxIds([t.id]); };
   const exitSelectMode = () => { setSelectMode(false); setSelectedTxIds([]); setIsBulkDeleteOpen(false); };
   const toggleSelected = (id: string) => setSelectedTxIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const selectedTxs = transactions.filter(t => selectedTxIds.includes(t.id));
@@ -7414,7 +7415,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-6 pb-32 lg:pb-0 lg:space-y-0 lg:grid lg:grid-cols-12 lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-6 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden"
+              className="space-y-6 pb-32 lg:pb-0 lg:space-y-0 lg:grid lg:grid-cols-12 lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-6 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:-mx-3 lg:px-3"
             >
               <div className="space-y-5 lg:space-y-0 lg:col-span-12 lg:p-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-8 lg:gap-y-3">
                 {mobileTopHeader}
@@ -7616,7 +7617,7 @@ export default function App() {
               </div>
 
               {/* Movimentações */}
-              <div className="space-y-6 lg:col-span-8 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:overscroll-contain lg:pr-3 lg:pb-20">
+              <div className="space-y-6 lg:col-span-8 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:overscroll-contain lg:px-3 lg:-mx-3 lg:pt-1 lg:pb-20">
                 {movTab === 'movimentacoes' && (
                   <>
                     <div className="grid grid-cols-2 gap-3 lg:hidden">
@@ -7661,6 +7662,7 @@ export default function App() {
                                 onClick={() => handleTransactionClick(t)}
                                 onQuickConfirm={() => handleQuickConfirm(t)}
                                 selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
+ onLongPress={() => startSelectWith(t)}
                               />
                             </div>
                           );
@@ -7808,7 +7810,7 @@ export default function App() {
 
 
               {/* Resumo lateral (só no computador) */}
-              <aside className="hidden lg:block lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 space-y-3">
+              <aside className="hidden lg:block lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:px-3 lg:-mx-3 lg:pt-1 space-y-3">
                 {(() => {
                   const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                   const pay = movimentacoesLists.aPagar;
@@ -7985,7 +7987,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4"
+              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4 lg:-mx-3 lg:px-3"
             >
               {!showCardForm && floatingMonthPicker}
               <div className="space-y-5">
@@ -8202,7 +8204,7 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:pr-2">
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:px-3 lg:-mx-3 lg:pt-1">
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
@@ -8351,6 +8353,7 @@ export default function App() {
                                               sharedWith={sharedWithOf(t)}
                                               categoryIcon={isCardRefund(t) ? '↩️' : (categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON)}
                                               selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
+ onLongPress={() => startSelectWith(t)}
                                             />
                                           </React.Fragment>
                                         );
@@ -8544,7 +8547,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4"
+              className="space-y-6 pb-32 lg:flex lg:flex-col lg:h-[calc(100dvh-4rem)] lg:overflow-hidden lg:pb-0 lg:space-y-4 lg:-mx-3 lg:px-3"
             >
               {!showPersonForm && floatingMonthPicker}
               <div className="space-y-5">
@@ -8726,7 +8729,7 @@ export default function App() {
                     )}
 
                   </div>
-                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:pr-2">
+                  <div className="space-y-6 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:px-3 lg:-mx-3 lg:pt-1">
                     {sortedPeople.length > 0 && (() => {
                       const activePerson = sortedPeople.find(p => p.id === selectedPersonId) || sortedPeople[0];
                       const selectedMonthKey = format(selectedChargeDate, 'yyyy-MM');
@@ -8778,6 +8781,7 @@ export default function App() {
                                     hideStatus
                                     categoryIcon={categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON}
                                     selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
+ onLongPress={() => startSelectWith(t)}
                                     statusBadge={t.status === 'actual'
                                       ? { label: owedToMe ? 'Recebido' : 'Pago', tone: 'done' }
                                       : t.sharedPaidAt
@@ -10063,8 +10067,11 @@ function TransactionItem({
   categoryIcon,
   statusBadge,
   sharedWith,
-  selection
+  selection,
+  onLongPress
 }: {
+  /** Segurar com o dedo (celular): entra no modo de seleção com este item marcado. */
+  onLongPress?: () => void,
   transaction: Transaction,
   selection?: { checked: boolean; disabled?: boolean; onToggle: () => void },
   personName?: string,
@@ -10083,6 +10090,8 @@ function TransactionItem({
   // No computador não há arrastar: um "check" à direita pede confirmação.
   const isDesktop = typeof window !== 'undefined' && window.matchMedia('(min-width: 768px) and (pointer: fine)').matches;
   const [asking, setAsking] = useState(false);
+  const lp = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; fired: boolean }>({ timer: null, x: 0, y: 0, fired: false });
+  const clearLongPress = () => { if (lp.current.timer) { clearTimeout(lp.current.timer); lp.current.timer = null; } };
   const doneLabel = transaction.type === 'income' ? 'recebido' : 'pago';
 
   return (
@@ -10094,7 +10103,19 @@ function TransactionItem({
     >
       <div
         onClick={selection ? (selection.disabled ? undefined : selection.onToggle) : onClick}
+        onPointerDown={(e) => {
+          if (!onLongPress || selection || e.pointerType !== 'touch') return;
+          clearLongPress();
+          lp.current = { timer: setTimeout(() => { lp.current.timer = null; lp.current.fired = true; navigator.vibrate?.(15); onLongPress(); }, 450), x: e.clientX, y: e.clientY, fired: false };
+        }}
+        onPointerMove={(e) => { if (lp.current.timer && Math.hypot(e.clientX - lp.current.x, e.clientY - lp.current.y) > 10) clearLongPress(); }}
+        onPointerUp={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onClickCapture={(e) => { if (lp.current.fired) { lp.current.fired = false; e.stopPropagation(); e.preventDefault(); } }}
+        onContextMenu={onLongPress ? (e) => e.preventDefault() : undefined}
         className={cn(
+          onLongPress && "select-none [-webkit-touch-callout:none]",
           "flex items-center justify-between gap-3 border rounded-full pl-3 pr-4 py-3 active:scale-[0.99] transition-all",
           selection?.disabled ? "opacity-50 cursor-not-allowed border-slate-200/70 dark:border-white/[0.15]" : "cursor-pointer",
           selection?.checked ? "border-primary bg-primary/5 dark:bg-primary/10" : !selection?.disabled && "border-slate-200/70 dark:border-white/[0.15]"
