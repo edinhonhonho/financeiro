@@ -314,6 +314,34 @@ export async function deleteSavingsBank(id: string) {
   if (error) handleSupabaseError(error, OperationType.DELETE, 'savings_banks');
 }
 
+// ----------------------------------------------------------------------------
+// Categoria escolhida para movimentações compartilhadas (supabase/shared_categories.sql)
+// ----------------------------------------------------------------------------
+
+export const isMissingSharedCategories = (err: unknown) => {
+  const m = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
+  return /shared_categories/i.test(m) && /schema cache|does not exist|could not find the table/i.test(m);
+};
+
+export async function fetchSharedCategories(userId: string): Promise<Record<string, string>> {
+  const { data, error } = await supabase.from('shared_categories').select('sourceKey, category').eq('userId', userId);
+  if (error) handleSupabaseError(error, OperationType.LIST, 'shared_categories');
+  const map: Record<string, string> = {};
+  (data ?? []).forEach((r: { sourceKey: string; category: string }) => { map[r.sourceKey] = r.category; });
+  return map;
+}
+
+/** category = null volta ao automático. */
+export async function saveSharedCategory(userId: string, sourceKey: string, category: string | null) {
+  if (category === null) {
+    const { error } = await supabase.from('shared_categories').delete().eq('userId', userId).eq('sourceKey', sourceKey);
+    if (error) handleSupabaseError(error, OperationType.DELETE, 'shared_categories');
+    return;
+  }
+  const { error } = await supabase.from('shared_categories').upsert({ userId, sourceKey, category, updatedAt: new Date().toISOString() }, { onConflict: 'userId,sourceKey' });
+  if (error) handleSupabaseError(error, OperationType.WRITE, 'shared_categories');
+}
+
 export async function fetchSeriesSiblings(userId: string, seriesId: string): Promise<Transaction[]> {
   const { data, error } = await supabase
     .from('transactions')

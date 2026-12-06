@@ -46,6 +46,10 @@ export interface Transaction {
   pendingSync?: boolean;
   // Quando o registro foi criado no banco (usado para desempatar a ordem).
   createdAt?: string;
+  // Só nas movimentações que outra pessoa associou a mim (somente leitura): categoria que a
+  // pessoa usou e a chave (série ou lançamento) para guardar a categoria que eu escolher.
+  sharedOwnerCategory?: string | null;
+  sharedKey?: string | null;
 }
 
 export interface Person {

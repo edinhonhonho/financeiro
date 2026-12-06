@@ -158,6 +158,9 @@ function buildSharedMirrors(
     if (!t.linkedToCard && parentsWithChild.has(t.id)) return;
 
     const share = assignment ? assignment.amount : t.amount;
+    // Categoria que quem criou usou: na receita de reembolso vale a da despesa que a originou.
+    const parent = t.linkedToCard && t.linkedTransactionId ? shared.find(x => x.id === t.linkedTransactionId) : undefined;
+    const ownerCategory = (parent?.category ?? t.category) || null;
     const iReceive = t.type !== 'income' && (assignment?.owedByPerson ?? t.owedByPerson) === false;
     // Aparece no card da pessoa que criou (em Pessoas): o que ela diz que eu
     // devo vira "você deve"; o que ela deve a mim vira "te deve".
@@ -168,7 +171,10 @@ function buildSharedMirrors(
       description: `${t.description} · ${ownerNames[t.userId] || 'Alguém'}`,
       amount: share,
       date: t.date,
-      category: 'Compartilhado',
+      // A categoria final (a minha de mesmo nome, a que eu escolher ou "Outras") é definida ao carregar.
+      category: 'Outras',
+      sharedOwnerCategory: ownerCategory && ownerCategory !== 'Associado' ? ownerCategory : null,
+      sharedKey: t.seriesId ?? t.linkedTransactionId ?? t.id,
       recurrence: 'none',
       installments: t.installments ?? null,
       // "Já paguei" avisado por mim conta como pago do meu lado, mesmo antes
@@ -285,6 +291,20 @@ const toSavingsEntry = (t: Transaction): SavingsEntry => ({
   date: t.date,
   note: t.description === 'Poupança' || t.description === 'Retirada da poupança' ? '' : t.description
 });
+/**
+ * Categoria de uma movimentação que outra pessoa associou a mim: a que eu escolhi (por série),
+ * senão a minha categoria de mesmo nome (ignorando acento/maiúscula), senão "Outras".
+ */
+const resolveSharedCategory = (t: Pick<Transaction, 'sharedKey' | 'sharedOwnerCategory'>, cats: Category[], chosen: Record<string, string>): string => {
+  const pick = t.sharedKey ? chosen[t.sharedKey] : undefined;
+  if (pick) return pick;
+  const owner = t.sharedOwnerCategory;
+  if (owner) {
+    const match = cats.find(c => normalizeText(c.name) === normalizeText(owner));
+    if (match) return match.name;
+  }
+  return 'Outras';
+};
 const TEMP_PREFIX = 'temp:';
 const REFUND_CATEGORY = 'Estorno';
 const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === 'card_purchase' && t.category === REFUND_CATEGORY;
@@ -964,6 +984,13 @@ export default function App() {
   // Pessoa temporária: só o nome, guardado dentro dos próprios lançamentos (id "temp:Nome").
   // Aparece em Pessoas apenas nos meses em que há algo entre vocês; não há cadastro.
   const [draftTempPeople, setDraftTempPeople] = useState<Person[]>([]);
+
+  // Categoria das movimentações que outras pessoas associaram a mim: a que eu escolhi, senão a minha
+  // categoria de mesmo nome, senão "Outras". A escolha fica no banco (ou só neste aparelho, sem o SQL).
+  const [sharedCats, setSharedCats] = useState<Record<string, string>>({});
+  const [sharedCatsLocal, setSharedCatsLocal] = useState(false);
+  const categoriesRef = useRef<Category[]>([]);
+  const sharedCatsRef = useRef<Record<string, string>>({});
   const people = useMemo<Person[]>(() => {
     const temps = new Map<string, Person>();
     const add = (id?: string | null) => {
@@ -974,6 +1001,8 @@ export default function App() {
     return [...dbPeople, ...temps.values()];
   }, [dbPeople, transactions, draftTempPeople]);
   const [categories, setCategories] = useState<Category[]>([]);
+  categoriesRef.current = categories;
+  sharedCatsRef.current = sharedCats;
   const [activeTab, setActiveTab] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('financeiro:activeTab');
@@ -1436,6 +1465,10 @@ export default function App() {
   // Só a carga mais recente vale: uma resposta antiga (iniciada antes de um
   // lançamento novo) não pode sobrescrever a lista já atualizada.
   const loadSeqRef = useRef(0);
+  /** Dá a cada movimentação compartilhada a categoria certa (escolhida, de mesmo nome ou "Outras"). */
+  const applySharedCategories = (list: Transaction[]) =>
+    list.map(t => (t.id.startsWith('shared-') ? { ...t, category: resolveSharedCategory(t, categoriesRef.current, sharedCatsRef.current) } : t));
+
   const loadTransactions = React.useCallback(async () => {
     if (!user) return;
     const seq = ++loadSeqRef.current;
@@ -1486,11 +1519,11 @@ export default function App() {
       if (seq !== loadSeqRef.current) return;
       const all = [...data, ...mirrors];
       offline.saveCache(user.id, 'transactions', all);
-      setTransactions(withQueuedRows(user.id, all.filter(t => !isSavingsRow(t))));
+      setTransactions(withQueuedRows(user.id, applySharedCategories(all.filter(t => !isSavingsRow(t)))));
       setSavingsRows(all.filter(isSavingsRow));
     } catch (err) {
       const cached = offline.readCache<Transaction[]>(user.id, 'transactions');
-      if (offline.isNetworkError(err)) { setTransactions(withQueuedRows(user.id, (cached ?? []).filter(t => !isSavingsRow(t)))); setSavingsRows((cached ?? []).filter(isSavingsRow)); return; }
+      if (offline.isNetworkError(err)) { setTransactions(withQueuedRows(user.id, applySharedCategories((cached ?? []).filter(t => !isSavingsRow(t))))); setSavingsRows((cached ?? []).filter(isSavingsRow)); return; }
       handleSupabaseError(err, OperationType.LIST, 'transactions');
     }
   }, [user]);
@@ -1791,6 +1824,54 @@ export default function App() {
     }
   }, [user]);
 
+  const sharedCatsStorageKey = user ? `financeiro:sharedCats:${user.id}` : '';
+  const loadSharedCats = React.useCallback(async () => {
+    if (!user) return;
+    try {
+      setSharedCats(await api.fetchSharedCategories(user.id));
+      setSharedCatsLocal(false);
+    } catch (err) {
+      if (api.isMissingSharedCategories(err)) {
+        // Sem o SQL: a escolha vale só neste aparelho.
+        setSharedCatsLocal(true);
+        try { setSharedCats(JSON.parse(localStorage.getItem(`financeiro:sharedCats:${user.id}`) || '{}')); } catch { /* sem armazenamento */ }
+      } else console.warn('Categorias compartilhadas indisponíveis:', err);
+    }
+  }, [user]);
+
+  // Categorias novas ou escolhas novas: atualiza as movimentações compartilhadas já carregadas.
+  useEffect(() => {
+    setTransactions(prev => {
+      let changed = false;
+      const next = prev.map(t => {
+        if (!t.id.startsWith('shared-')) return t;
+        const cat = resolveSharedCategory(t, categories, sharedCats);
+        if (cat === t.category) return t;
+        changed = true;
+        return { ...t, category: cat };
+      });
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories, sharedCats]);
+
+  const setSharedCategory = async (t: Transaction, category: string | null) => {
+    if (!user || !t.sharedKey) return;
+    const key = t.sharedKey;
+    const next = { ...sharedCats };
+    if (category) next[key] = category; else delete next[key];
+    setSharedCats(next);
+    setSharedTxDetail(prev => (prev && prev.id === t.id ? { ...prev, category: resolveSharedCategory(prev, categories, next) } : prev));
+    const saveLocal = () => { try { localStorage.setItem(sharedCatsStorageKey, JSON.stringify(next)); } catch { /* sem armazenamento */ } };
+    if (sharedCatsLocal) { saveLocal(); return; }
+    try {
+      await api.saveSharedCategory(user.id, key, category);
+    } catch (err) {
+      if (api.isMissingSharedCategories(err)) { setSharedCatsLocal(true); saveLocal(); }
+      else showAlert('Não foi possível salvar a categoria', extractErrorMessage(err));
+    }
+  };
+
   const loadCategories = React.useCallback(async () => {
     if (!user) return;
     try {
@@ -1828,7 +1909,7 @@ export default function App() {
     if (cachedProfile) setUserProfile(prev => prev ?? cachedProfile);
     const cachedTx = offline.readCache<Transaction[]>(user.id, 'transactions');
     if (cachedTx) {
-      setTransactions(prev => prev.length ? prev : withQueuedRows(user.id, cachedTx.filter(t => !isSavingsRow(t))));
+      setTransactions(prev => prev.length ? prev : withQueuedRows(user.id, applySharedCategories(cachedTx.filter(t => !isSavingsRow(t)))));
       setSavingsRows(prev => prev.length ? prev : cachedTx.filter(isSavingsRow));
     }
     const cachedCards = offline.readCache<Card[]>(user.id, 'cards');
@@ -1847,6 +1928,7 @@ export default function App() {
     loadPeople();
     loadCategories();
     loadSavings();
+    loadSharedCats();
 
     const unsubscribeProfile = api.subscribeToTable('profiles', user.id, loadProfile);
     const unsubscribeNotifications = api.subscribeToTable('notifications', user.id, () => { loadNotifications(); loadTransactions(); });
@@ -1867,7 +1949,7 @@ export default function App() {
       unsubscribeSavings();
       unsubscribeSavingsBanks();
     };
-  }, [user, loadProfile, loadTransactions, loadNotifications, loadCards, loadPeople, loadCategories, loadSavings]);
+  }, [user, loadProfile, loadTransactions, loadNotifications, loadCards, loadPeople, loadCategories, loadSavings, loadSharedCats]);
 
   const getTransactionEffectiveMonth = (t: Transaction) => {
     if (t.category === 'Fatura cartão' || t.category === 'Fatura Cartão') {
@@ -6584,6 +6666,28 @@ export default function App() {
                     </span>
                     <span className="font-heading font-medium text-lg text-slate-800 dark:text-[#EDE9E3]">R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
+                  {(() => {
+                    const chosen = t.sharedKey ? sharedCats[t.sharedKey] : undefined;
+                    const auto = resolveSharedCategory(t, categories, {});
+                    return (
+                      <div className="space-y-1.5">
+                        <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Categoria nas suas contas</Label>
+                        <select
+                          value={chosen ?? ''}
+                          onChange={(e) => setSharedCategory(t, e.target.value || null)}
+                          className="h-12 w-full rounded-2xl border-none bg-white dark:bg-[#312E68] shadow-sm px-4 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] outline-none focus:ring-2 focus:ring-primary/20"
+                        >
+                          <option value="">Automática · {auto}</option>
+                          {categories.map(c => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
+                          {!categories.some(c => c.name === 'Outras') && <option value="Outras">Outras</option>}
+                        </select>
+                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
+                          {chosen ? 'Vale para todas as parcelas/repetições desta movimentação.' : t.sharedOwnerCategory ? `${ownerName} usou "${t.sharedOwnerCategory}". ${auto === 'Outras' ? 'Você não tem uma categoria com esse nome, então vai em "Outras".' : 'Você tem uma categoria com esse nome, então foi usada.'}` : 'Sem categoria de origem: vai em "Outras" até você escolher.'}
+                          {sharedCatsLocal && ' Escolha guardada só neste aparelho (rode supabase/shared_categories.sql para sincronizar).'}
+                        </p>
+                      </div>
+                    );
+                  })()}
                   {iOwe && (t.status === 'actual'
                     ? <p className="text-sm font-normal text-emerald-600 dark:text-emerald-400 text-center">{t.sharedPaidAt ? `Você avisou que pagou. ${ownerName} foi notificado(a).` : 'Pago.'}</p>
                     : (
