@@ -33,12 +33,15 @@ type NodeData = { name: string; color: string; real: number; always?: boolean };
  */
 export function ExpenseSankey({
   income,
+  credits = 0,
   incomeSources,
   saved,
   flows,
   categoryColor
 }: {
   income: number;
+  /** Estornos do mês (voltam como entrada). */
+  credits?: number;
   /** Fontes da receita; a soma é ajustada para bater com `income`. */
   incomeSources: IncomeSource[];
   /** Guardado − retirado no mês (negativo = retirou mais do que guardou). */
@@ -52,7 +55,7 @@ export function ExpenseSankey({
     const expenses = targets.reduce((a, t) => a + t.real, 0);
     const savedPos = Math.max(0, saved);
     const withdrawn = Math.max(0, -saved);
-    const available = Math.max(0, income) + withdrawn;
+    const available = Math.max(0, income) + Math.max(0, credits) + withdrawn;
     const outflow = expenses + savedPos;
     const deficit = Math.max(0, outflow - available);
     const leftover = Math.max(0, available - outflow);
@@ -65,6 +68,7 @@ export function ExpenseSankey({
         incomeSources.filter(i => i.value > 0.004).sort((x, y) => y.value - x.value).forEach(i => sources.push({ name: i.name, color: i.color || '#1EBE8C', real: i.value * k }));
       } else sources.push({ name: 'Receitas', color: '#1EBE8C', real: income });
     }
+    if (credits > 0.004) sources.push({ name: 'Estornos', color: '#06B6D4', real: credits });
     if (withdrawn > 0.004) sources.push({ name: 'Retirada da poupança', color: '#FBBF24', real: withdrawn });
     if (deficit > 0.004) sources.push({ name: 'Além da receita', color: '#F5493A', real: deficit });
 
@@ -88,7 +92,7 @@ export function ExpenseSankey({
       links.push({ source: hubIndex, target: hubIndex + 1 + ti, value: v });
     });
     return { data: { nodes, links }, totalFlow, sourceCount: sources.length };
-  }, [income, incomeSources, saved, flows, categoryColor]);
+  }, [income, credits, incomeSources, saved, flows, categoryColor]);
 
   if (!model) {
     return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem receitas nem despesas neste mês.</p>;

@@ -2983,8 +2983,10 @@ export default function App() {
   const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
   // A receita do diagrama é ajustada para a Sobra bater com o balanço: Sobra = balanço do mês − poupado.
   // (O balanço desconta o que se anula com pessoas; as categorias aqui são os valores cheios.)
+  // Categoria com saldo negativo (estorno no cartão) não é gasto: entra como "Estornos" do lado das entradas.
   const sankeyExpenseSum = sankeyFlows.reduce((a, f) => a + Math.max(0, f.value), 0);
-  const sankeyIncome = Math.max(0, homeIncome + (sankeyExpenseSum - homeExpense));
+  const sankeyCredits = sankeyFlows.reduce((a, f) => a + Math.max(0, -f.value), 0);
+  const sankeyIncome = Math.max(0, homeIncome + (sankeyExpenseSum - sankeyCredits - homeExpense));
   // Poupado no mês = guardado − retirado (rendimento é ganho do dinheiro, não sai da receita).
   const sankeySaved = useMemo(() => {
     const key = format(currentDate, 'yyyy-MM');
@@ -8006,7 +8008,7 @@ export default function App() {
                       {sankeySaved !== 0 && <> · poupado {brlFmt(sankeySaved)} · <strong className="font-medium text-slate-500 dark:text-[#D8D5F2]">sobra {brlFmt(homeBalance - sankeySaved)}</strong></>}
                     </p>
                   </div>
-                  <ExpenseSankey income={sankeyIncome} incomeSources={sankeyIncomeSources} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
+                  <ExpenseSankey income={sankeyIncome} credits={sankeyCredits} incomeSources={sankeyIncomeSources} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
                   {Math.abs(sankeyIncome - homeIncome) > 0.01 && (
                     <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">
                       As receitas do diagrama ({brlFmt(sankeyIncome)}) incluem {brlFmt(sankeyIncome - homeIncome)} que se anulam com pessoas (reembolsos de despesas que você pagou); por isso aparecem acima do card "Receita" do topo. A sobra continua sendo o balanço menos o poupado.
