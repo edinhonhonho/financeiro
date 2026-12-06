@@ -4011,9 +4011,12 @@ export default function App() {
     setNewPersonPhone(maskPhone(p.phone || ''));
     setNewPersonImage(p.image || '');
     if (p.linkedUserId) {
+      // O vínculo vale desde o primeiro instante: se a busca do perfil demorar ou falhar, salvar a pessoa
+      // não pode soltar o vínculo (nem herdar o de outra pessoa editada antes).
+      setPersonLinkSelected({ id: p.linkedUserId, nickname: p.name, firstName: null, lastName: null, username: null, photoURL: null });
       api.fetchPublicProfile(p.linkedUserId).then(profile => {
         if (profile) setPersonLinkSelected(profile);
-      });
+      }).catch(() => { /* mantém o vínculo já marcado */ });
     } else {
       setPersonLinkSelected(null);
     }
