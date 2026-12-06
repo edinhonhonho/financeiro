@@ -2967,7 +2967,7 @@ export default function App() {
     });
     return [...map.entries()].map(([category, value]) => ({ category, value }));
   }, [transactions, currentDate, cards, onlyCompleted]);
-  // Fontes da receita do mês (por categoria; os reembolsos de pessoas aparecem como "Reembolsos").
+  // Fontes da receita do mês (por categoria; o que vem de pessoas aparece junto como "Pessoas").
   const sankeyIncomeSources = useMemo<IncomeSource[]>(() => {
     const targetMonth = format(currentDate, 'yyyy-MM');
     const map = new Map<string, number>();
@@ -2975,11 +2975,13 @@ export default function App() {
       if (t.type !== 'income' || isBillPaymentRow(t)) return;
       if (format(getTransactionEffectiveMonth(t), 'yyyy-MM') !== targetMonth) return;
       if (onlyCompleted && effectiveStatus(t) !== 'actual') return;
-      const name = t.category === 'Associado' || t.linkedToCard ? 'Reembolsos' : (t.category && t.category.trim() ? t.category : 'Outras receitas');
+      // Tudo o que vem de pessoas (reembolsos das divisões e receitas associadas a alguém) fica junto em "Pessoas".
+      const fromPerson = t.linkedToCard || t.category === 'Associado' || t.payerPayee === 'multi' || (!!t.payerPayee && people.some(pp => pp.id === t.payerPayee));
+      const name = fromPerson ? 'Pessoas' : (t.category && t.category.trim() ? t.category : 'Outras receitas');
       map.set(name, (map.get(name) ?? 0) + t.amount);
     });
-    return [...map.entries()].map(([name, value]) => ({ name, value, color: name === 'Reembolsos' ? '#14B8A6' : (categories.find(c => c.name === name)?.color || '#1EBE8C') }));
-  }, [transactions, currentDate, categories, onlyCompleted]);
+    return [...map.entries()].map(([name, value]) => ({ name, value, color: name === 'Pessoas' ? '#14B8A6' : (categories.find(c => c.name === name)?.color || '#1EBE8C') }));
+  }, [transactions, currentDate, categories, people, onlyCompleted]);
   const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
   // A receita do diagrama é ajustada para a Sobra bater com o balanço: Sobra = balanço do mês − poupado.
   // (O balanço desconta o que se anula com pessoas; as categorias aqui são os valores cheios.)
