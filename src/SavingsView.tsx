@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { addMonths, differenceInCalendarMonths, format, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ArrowDownCircle, ArrowUpCircle, Landmark, Pencil, PiggyBank, Plus, TrendingUp } from 'lucide-react';
-import { Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '@/lib/utils';
 
 export type SavingsEntry = {
@@ -299,6 +299,99 @@ export function SavingsView({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Card da Poupança na página inicial (computador): total, gráfico dos últimos meses e saldo por banco. */
+export function SavingsSummaryCard({
+  entries,
+  banks,
+  month,
+  onOpen
+}: {
+  entries: SavingsEntry[];
+  banks: SavingsBank[];
+  month: Date;
+  onOpen: () => void;
+}) {
+  const info = useMemo(() => {
+    const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+    const total = sorted.reduce((a, e) => a + signed(e), 0);
+    const key = format(month, 'yyyy-MM');
+    const inMonth = sorted.filter(e => e.date.slice(0, 7) === key);
+    const monthSaved = inMonth.reduce((a, e) => a + saved(e), 0);
+    const monthYield = inMonth.filter(e => e.kind === 'yield').reduce((a, e) => a + e.amount, 0);
+    const end = startOfMonth(month);
+    const points = Array.from({ length: 6 }).map((_, i) => {
+      const d = subMonths(end, 5 - i);
+      const k = format(d, 'yyyy-MM');
+      const balance = sorted.filter(e => e.date.slice(0, 7) <= k).reduce((a, e) => a + signed(e), 0);
+      return { label: format(d, 'MMM', { locale: ptBR }), balance: Math.round(balance * 100) / 100 };
+    });
+    const byBank = new Map<string, number>();
+    sorted.forEach(e => { if (e.bankId) byBank.set(e.bankId, (byBank.get(e.bankId) ?? 0) + signed(e)); });
+    return { total, monthSaved, monthYield, points, byBank };
+  }, [entries, month]);
+  const bankRows = banks.map(b => ({ b, v: info.byBank.get(b.id) ?? 0 })).filter(r => r.v !== 0).sort((a, b) => b.v - a.v).slice(0, 3);
+
+  return (
+    <div className="bg-card rounded-[1.5rem] shadow-soft p-5">
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight flex items-center gap-2">
+          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={13} /></span>
+          Poupança
+        </p>
+        <button type="button" onClick={onOpen} className="text-xs font-medium text-primary hover:underline">Ver detalhes</button>
+      </div>
+      {entries.length === 0 ? (
+        <button type="button" onClick={onOpen} className="w-full text-left rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#57529A] p-4 text-sm font-normal text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary transition-colors">
+          Registre o que você guarda para acompanhar a evolução aqui.
+        </button>
+      ) : (
+        <>
+          <p className="text-3xl font-heading font-medium tracking-tighter tabular-nums text-slate-800 dark:text-[#EDE9E3] whitespace-nowrap">{brl(info.total)}</p>
+          <div className="h-16 -mx-1 mt-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={info.points} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="sv-mini" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1EBE8C" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="#1EBE8C" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <YAxis hide domain={['dataMin', 'dataMax']} />
+                <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(l) => String(l)} contentStyle={{ borderRadius: 10, border: 'none', boxShadow: '0 6px 18px rgba(60,50,120,0.18)', fontSize: 11 }} />
+                <Area type="monotone" dataKey="balance" stroke="#1EBE8C" strokeWidth={2} fill="url(#sv-mini)" dot={false} isAnimationActive={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex justify-between text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] px-1 -mt-0.5">
+            <span>{info.points[0].label}</span><span>{info.points[info.points.length - 1].label}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <div className="rounded-xl bg-slate-50 dark:bg-[#3B3874] px-3 py-2">
+              <p className="text-[10px] text-slate-400 dark:text-[#B4B0D8]">Guardado no mês</p>
+              <p className={cn("text-sm font-medium tabular-nums", info.monthSaved > 0 ? "text-emerald-600 dark:text-emerald-400" : info.monthSaved < 0 ? "text-rose-500" : "text-slate-500 dark:text-[#C0BCE2]")}>{info.monthSaved > 0 ? '+' : ''}{brl(info.monthSaved)}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-[#3B3874] px-3 py-2">
+              <p className="text-[10px] text-slate-400 dark:text-[#B4B0D8]">Rendimento no mês</p>
+              <p className={cn("text-sm font-medium tabular-nums", info.monthYield > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-500 dark:text-[#C0BCE2]")}>{brl(info.monthYield)}</p>
+            </div>
+          </div>
+          {bankRows.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              {bankRows.map(({ b, v }) => (
+                <div key={b.id} className="flex items-center gap-2 text-xs">
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
+                  <span className="flex-1 min-w-0 truncate text-slate-600 dark:text-[#D8D5F2]">{b.name}</span>
+                  <span className="font-medium tabular-nums text-slate-700 dark:text-[#EDEAF9]">{brl(v)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

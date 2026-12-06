@@ -4,9 +4,23 @@ import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 export type ExpenseFlow = { category: string; value: number };
 
 const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const MAX_CATEGORIES = 9;
+/** Quantas categorias aparecem antes de juntar o resto em "Outras" (vale no diagrama e no card de categorias). */
+export const MAX_VISIBLE_CATEGORIES = 8;
 /** Categorias pequenas e a própria "Outras" ficam juntas sob este nome. */
 export const OTHER_CATEGORY = 'Outras';
+
+/**
+ * Regra única para listar categorias: as maiores ficam; as demais e a própria "Outras" viram uma só "Outras".
+ * Devolve em ordem decrescente, com "Outras" sempre por último.
+ */
+export function groupCategories(items: Array<{ name: string; value: number }>, max = MAX_VISIBLE_CATEGORIES): Array<{ name: string; value: number; isOther: boolean }> {
+  const byCat = new Map<string, number>();
+  items.filter(f => f.value > 0.004).forEach(f => byCat.set(f.name, (byCat.get(f.name) ?? 0) + f.value));
+  const ranked = [...byCat.entries()].filter(([c]) => c !== OTHER_CATEGORY).sort((a, b) => b[1] - a[1]);
+  const shown = ranked.slice(0, max).map(([name, value]) => ({ name, value, isOther: false }));
+  const other = (byCat.get(OTHER_CATEGORY) ?? 0) + ranked.slice(max).reduce((a, [, v]) => a + v, 0);
+  return other > 0.004 ? [...shown, { name: OTHER_CATEGORY, value: other, isOther: true }] : shown;
+}
 
 type NodeData = { name: string; color: string; real: number; always?: boolean };
 
@@ -28,14 +42,7 @@ export function ExpenseSankey({
   categoryColor: (name: string) => string;
 }) {
   const model = useMemo(() => {
-    const byCat = new Map<string, number>();
-    flows.filter(f => f.value > 0.004).forEach(f => byCat.set(f.category, (byCat.get(f.category) ?? 0) + f.value));
-    // As maiores ficam; o resto (e a "Outras" de verdade) vira uma só "Outras".
-    const ranked = [...byCat.entries()].filter(([c]) => c !== OTHER_CATEGORY).sort((a, b) => b[1] - a[1]);
-    const shown = ranked.slice(0, MAX_CATEGORIES);
-    const otherValue = (byCat.get(OTHER_CATEGORY) ?? 0) + ranked.slice(MAX_CATEGORIES).reduce((a, [, v]) => a + v, 0);
-    const targets: NodeData[] = shown.map(([c, v]) => ({ name: c, color: categoryColor(c), real: v }));
-    if (otherValue > 0.004) targets.push({ name: OTHER_CATEGORY, color: '#9C93BE', real: otherValue });
+    const targets: NodeData[] = groupCategories(flows.map(f => ({ name: f.category, value: f.value }))).map(g => ({ name: g.name, color: g.isOther ? '#9C93BE' : categoryColor(g.name), real: g.value }));
 
     const expenses = targets.reduce((a, t) => a + t.real, 0);
     const savedPos = Math.max(0, saved);

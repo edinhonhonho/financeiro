@@ -75,8 +75,8 @@ import { ImageCropper } from './ImageCropper';
 import { useDragScroll } from './useDragScroll';
 import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
-import { ExpenseSankey, type ExpenseFlow } from './ExpenseSankey';
-import { SavingsView, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
+import { ExpenseSankey, groupCategories, type ExpenseFlow } from './ExpenseSankey';
+import { SavingsView, SavingsSummaryCard, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
 import * as offline from './offline';
@@ -2968,6 +2968,10 @@ export default function App() {
     return [...map.entries()].map(([category, value]) => ({ category, value }));
   }, [transactions, currentDate, cards, onlyCompleted]);
   const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
+  // A receita do diagrama é ajustada para a Sobra bater com o balanço: Sobra = balanço do mês − poupado.
+  // (O balanço desconta o que se anula com pessoas; as categorias aqui são os valores cheios.)
+  const sankeyExpenseSum = sankeyFlows.reduce((a, f) => a + f.value, 0);
+  const sankeyIncome = Math.max(0, homeIncome + (sankeyExpenseSum - homeExpense));
   // Poupado no mês = guardado − retirado (rendimento é ganho do dinheiro, não sai da receita).
   const sankeySaved = useMemo(() => {
     const key = format(currentDate, 'yyyy-MM');
@@ -7761,7 +7765,9 @@ export default function App() {
                         const monthYield = savingsEntries.filter(e => e.date.slice(0, 7) === mk && e.kind === 'yield').reduce((a, e) => a + e.amount, 0);
                         const money = (v: number) => `${v < 0 ? '-' : ''}R$ ${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                         return (
-                          <div className="lg:bg-card lg:rounded-[1.5rem] lg:shadow-soft lg:p-5">
+                          <>
+                          <div className="hidden lg:block"><SavingsSummaryCard entries={savingsEntries} banks={savingsBanks} month={currentDate} onOpen={() => setActiveTab('poupanca')} /></div>
+                          <div className="lg:hidden">
                             <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-3">Poupança</p>
                             <button
                               type="button"
@@ -7781,6 +7787,7 @@ export default function App() {
                               <ChevronRight size={18} className="text-slate-300 dark:text-[#9C98C8] shrink-0" />
                             </button>
                           </div>
+                          </>
                         );
                       })()}
                     </div>
@@ -7882,26 +7889,23 @@ export default function App() {
                       <p className="text-xs font-normal text-slate-300 dark:text-[#9C98C8] py-16 text-center">Sem despesas neste mês.</p>
                     ) : (() => {
                       // Barra segmentada (a divisão do mês num relance) + ranking em
-                      // barras horizontais: as 4 maiores categorias e "Outros".
-                      const sorted = [...chartData].sort((a, b) => b.value - a.value);
-                      const total = sorted.reduce((acc, c) => acc + c.value, 0);
-                      const top = sorted.slice(0, 4);
-                      const restValue = sorted.slice(4).reduce((acc, c) => acc + c.value, 0);
-                      const groups = [
-                        ...top.map((c, idx) => {
-                          const cat = categories.find(cc => cc.name === c.name);
-                          return { name: c.name, value: c.value, icon: cat?.icon || DEFAULT_CATEGORY_ICON, color: cat?.color || COLORS[idx % COLORS.length] };
-                        }),
-                        ...(restValue > 0 ? [{ name: `Demais (${sorted.length - 4})`, value: restValue, icon: '•••', color: '#B9B4D0' }] : [])
-                      ];
-                      const max = groups[0]?.value || 1;
+                      // barras horizontais. Mesma regra do diagrama: as maiores categorias e uma só "Outras".
+                      const grouped = groupCategories(chartData);
+                      const total = grouped.reduce((acc, c) => acc + c.value, 0);
+                      const groups = grouped.map((g, idx) => {
+                        const cat = categories.find(cc => cc.name === g.name);
+                        return g.isOther
+                          ? { name: g.name, value: g.value, icon: cat?.icon || '🏷️', color: cat?.color || '#B9B4D0' }
+                          : { name: g.name, value: g.value, icon: cat?.icon || DEFAULT_CATEGORY_ICON, color: cat?.color || COLORS[idx % COLORS.length] };
+                      });
+                      const max = Math.max(1, ...groups.map(g => g.value));
                       const pct = (v: number) => Math.round((v / total) * 100);
                       const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                       return (
                         <div className="space-y-4">
                           <div>
                             <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{brl(total)}</p>
-                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">em despesas do mês · {sorted.length} {sorted.length === 1 ? 'categoria' : 'categorias'}</p>
+                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">em despesas do mês · {chartData.length} {chartData.length === 1 ? 'categoria' : 'categorias'}</p>
                           </div>
                           <div className="flex h-2.5 gap-[2px] rounded-full overflow-hidden" role="img" aria-label={groups.map(g => `${g.name} ${pct(g.value)}%`).join(', ')}>
                             {groups.map(g => (
@@ -7983,10 +7987,10 @@ export default function App() {
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-1">
                       <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Para onde foi o dinheiro</h3>
                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
-                        Receitas de {format(currentDate, 'MMMM', { locale: ptBR })} → despesas por categoria e o que foi poupado
+                        Balanço {brlFmt(homeBalance)}{sankeySaved !== 0 && <> − poupado {brlFmt(sankeySaved)}</>} = sobra {brlFmt(homeBalance - sankeySaved)}
                       </p>
                     </div>
-                    <ExpenseSankey income={homeIncome} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
+                    <ExpenseSankey income={sankeyIncome} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
                   </CardContent>
                 </ShadcnCard>
               </div>
