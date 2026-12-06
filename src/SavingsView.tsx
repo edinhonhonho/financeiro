@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { addMonths, differenceInCalendarMonths, format, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ArrowDownCircle, ArrowUpCircle, PiggyBank, Plus, TrendingUp } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, Landmark, Pencil, PiggyBank, Plus, TrendingUp } from 'lucide-react';
 import { Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '@/lib/utils';
 
@@ -12,7 +12,14 @@ export type SavingsEntry = {
   amount: number;
   date: string; // yyyy-MM-dd
   note: string;
+  /** Banco onde está guardado (vazio = sem banco informado). */
+  bankId?: string | null;
 };
+
+export type SavingsBank = { id: string; name: string; color: string };
+
+/** Cores para escolher ao cadastrar um banco. */
+export const BANK_COLORS = ['#8A05BE', '#FF7A00', '#EC0000', '#0B5FFF', '#00A859', '#F5B700', '#0F172A', '#8A7FF5'];
 
 const signed = (e: SavingsEntry) => (e.kind === 'withdraw' ? -e.amount : e.amount);
 /** Só o que você colocou/tirou do bolso (rendimento não entra). */
@@ -25,30 +32,57 @@ const brlShort = (v: number) => {
 };
 
 type Range = 6 | 12 | 0; // 0 = desde o primeiro registro
+type BankFilter = 'all' | 'none' | string;
 
 /**
- * Aba Poupança: quanto foi guardado, mês a mês, e a evolução do total.
- * Os registros vêm de `entries` (depósitos e retiradas); o mês mostrado
- * é o mesmo seletor de mês do resto do app.
+ * Aba Poupança: quanto foi guardado, mês a mês, e a evolução do total — de todos
+ * os bancos juntos ou de um por vez. O mês mostrado é o seletor de mês do app.
  */
 export function SavingsView({
   entries,
+  banks,
+  banksReady,
   month,
   onMonthChange,
   onNew,
-  onEdit
+  onEdit,
+  onNewBank,
+  onEditBank
 }: {
   entries: SavingsEntry[];
+  banks: SavingsBank[];
+  /** false = o SQL com bancos ainda não foi rodado. */
+  banksReady: boolean;
   month: Date;
   onMonthChange: (d: Date) => void;
-  onNew: (kind?: SavingsEntry['kind']) => void;
+  onNew: (kind?: SavingsEntry['kind'], bankId?: string | null) => void;
   onEdit: (e: SavingsEntry) => void;
+  onNewBank: () => void;
+  onEditBank: (b: SavingsBank) => void;
 }) {
   const [range, setRange] = useState<Range>(12);
+  const [bankFilter, setBankFilter] = useState<BankFilter>('all');
   const monthKey = format(month, 'yyyy-MM');
+  const bankById = useMemo(() => new Map(banks.map(b => [b.id, b])), [banks]);
+  // Banco apagado: volta para "todos".
+  const activeFilter: BankFilter = bankFilter !== 'all' && bankFilter !== 'none' && !bankById.has(bankFilter) ? 'all' : bankFilter;
+  const hasNoBank = entries.some(e => !e.bankId || !bankById.has(e.bankId));
+
+  const scoped = useMemo(() => entries.filter(e => {
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'none') return !e.bankId || !bankById.has(e.bankId);
+    return e.bankId === activeFilter;
+  }), [entries, activeFilter, bankById]);
+
+  // Saldo de cada banco (para os chips e o resumo por banco).
+  const balances = useMemo(() => {
+    const m = new Map<string, number>();
+    entries.forEach(e => { const k = e.bankId && bankById.has(e.bankId) ? e.bankId : 'none'; m.set(k, (m.get(k) ?? 0) + signed(e)); });
+    return m;
+  }, [entries, bankById]);
 
   const data = useMemo(() => {
-    const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = [...scoped].sort((a, b) => a.date.localeCompare(b.date));
     const net = new Map<string, number>(); // guardado − retirado, por mês
     const yld = new Map<string, number>(); // rendimento, por mês
     sorted.forEach(e => {
@@ -81,7 +115,7 @@ export function SavingsView({
     const monthsSpan = sorted.length ? Math.max(1, differenceInCalendarMonths(today > lastEntry ? today : lastEntry, first) + 1) : 1;
     const totalSaved = sorted.reduce((acc, e) => acc + saved(e), 0);
     return { sorted, total, totalYield, points, average: totalSaved / monthsSpan, net, yld };
-  }, [entries, range, month]);
+  }, [scoped, range, month]);
 
   const monthNet = data.net.get(monthKey) ?? 0;
   const monthYield = data.yld.get(monthKey) ?? 0;
@@ -90,14 +124,49 @@ export function SavingsView({
   const monthWithdrawals = monthEntries.filter(e => e.kind === 'withdraw').reduce((a, e) => a + e.amount, 0);
   const monthName = format(month, 'MMMM', { locale: ptBR });
   const chartMin = data.points.length * 44;
+  const showBanks = banksReady;
+  const filterBank = activeFilter !== 'all' && activeFilter !== 'none' ? bankById.get(activeFilter) : undefined;
+  const newBankId = filterBank?.id ?? null;
+  const scopeLabel = activeFilter === 'all' ? '' : activeFilter === 'none' ? ' · sem banco' : ` · ${filterBank?.name ?? ''}`;
+
+  const chip = (active: boolean) => cn(
+    "h-9 px-3.5 rounded-full text-xs font-medium flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border",
+    active ? "bg-primary text-white border-primary shadow-sm" : "bg-white/70 dark:bg-white/[0.06] text-slate-600 dark:text-[#D8D5F2] border-slate-200/70 dark:border-white/[0.15] hover:border-primary/50"
+  );
 
   return (
     <div className="space-y-6">
+      {/* Bancos: filtra tudo abaixo por um banco ou mostra todos juntos */}
+      {showBanks ? (
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide -mx-6 px-6 lg:mx-0 lg:px-0 lg:flex-wrap">
+          <button type="button" onClick={() => setBankFilter('all')} className={chip(activeFilter === 'all')}>Todos</button>
+          {banks.map(b => (
+            <button key={b.id} type="button" onClick={() => setBankFilter(b.id)} className={chip(activeFilter === b.id)}>
+              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
+              {b.name}
+            </button>
+          ))}
+          {hasNoBank && banks.length > 0 && <button type="button" onClick={() => setBankFilter('none')} className={chip(activeFilter === 'none')}>Sem banco</button>}
+          {filterBank && (
+            <button type="button" onClick={() => onEditBank(filterBank)} className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-slate-100 dark:hover:bg-[#3B3874] shrink-0" aria-label={`Editar ${filterBank.name}`} title="Editar banco">
+              <Pencil size={14} />
+            </button>
+          )}
+          <button type="button" onClick={onNewBank} className="h-9 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 text-primary hover:bg-primary/10 whitespace-nowrap shrink-0">
+            <Plus size={13} strokeWidth={3} /> Banco
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] bg-card rounded-2xl px-4 py-3 shadow-soft">
+          Para guardar em mais de um banco, rode o arquivo <strong className="font-medium">supabase/savings.sql</strong> no Supabase.
+        </p>
+      )}
+
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
         <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
-          <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Total poupado</p>
+          <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Total poupado{scopeLabel}</p>
           <p className={cn("text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap", data.total >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>{brl(data.total)}</p>
-          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">{entries.length === 0 ? 'Nenhum registro ainda' : `Com ${brl(data.totalYield)} de rendimento`}</p>
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">{scoped.length === 0 ? 'Nenhum registro ainda' : `Com ${brl(data.totalYield)} de rendimento`}</p>
         </div>
         <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Poupado em {monthName}</p>
@@ -114,15 +183,35 @@ export function SavingsView({
         <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Média guardada por mês</p>
           <p className="text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap text-slate-800 dark:text-[#EDE9E3]">{brl(data.average)}</p>
-          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">Desde o primeiro registro</p>
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">Sem contar o rendimento</p>
         </div>
       </div>
+
+      {/* Quanto há em cada banco (só quando há mais de um lugar) */}
+      {showBanks && activeFilter === 'all' && banks.length > 0 && (
+        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-2">
+          {[...banks.map(b => ({ id: b.id, name: b.name, color: b.color })), ...(hasNoBank ? [{ id: 'none', name: 'Sem banco', color: '#9C93BE' }] : [])].map(b => {
+            const v = balances.get(b.id) ?? 0;
+            const share = data.total > 0 ? Math.max(0, Math.round((v / data.total) * 100)) : 0;
+            return (
+              <button key={b.id} type="button" onClick={() => setBankFilter(b.id)} className="w-full flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-[#3B3874] transition-colors">
+                <span className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0" style={{ backgroundColor: b.color }}><Landmark size={16} /></span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{b.name}</span>
+                  <span className="block h-1.5 rounded-full bg-slate-100 dark:bg-[#46427F] mt-1.5 overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${share}%`, backgroundColor: b.color }} /></span>
+                </span>
+                <span className="text-sm font-medium tabular-nums text-slate-800 dark:text-[#EDE9E3] shrink-0">{brl(v)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-5 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2">
           <div>
-            <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Evolução</p>
-            <p className="flex items-center gap-3 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
+            <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Evolução{scopeLabel}</p>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-primary/60" />Guardado no mês</span>
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-amber-400" />Rendimento</span>
               <span className="flex items-center gap-1.5"><span className="w-2.5 h-0.5 rounded bg-emerald-500" />Total acumulado</span>
@@ -167,10 +256,10 @@ export function SavingsView({
         <div className="flex items-center justify-between gap-3 px-1">
           <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">Registros de {monthName}</p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onNew('yield')} className="h-9 px-3.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
+            <button type="button" onClick={() => onNew('yield', newBankId)} className="h-9 px-3.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
               <TrendingUp size={14} strokeWidth={2.5} /> Rendimento
             </button>
-            <button type="button" onClick={() => onNew('deposit')} className="h-9 px-4 rounded-full bg-primary text-white text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
+            <button type="button" onClick={() => onNew('deposit', newBankId)} className="h-9 px-4 rounded-full bg-primary text-white text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
               <Plus size={14} strokeWidth={3} /> Registrar
             </button>
           </div>
@@ -178,29 +267,35 @@ export function SavingsView({
         {monthEntries.length === 0 ? (
           <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-8 text-center space-y-3">
             <div className="w-12 h-12 mx-auto rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={22} /></div>
-            <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">Nenhum valor guardado em {monthName}.</p>
+            <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">Nenhum valor guardado em {monthName}{scopeLabel}.</p>
           </div>
         ) : (
           <div className="space-y-2">
-            {monthEntries.map(e => (
-              <button
-                key={e.id}
-                type="button"
-                onClick={() => onEdit(e)}
-                className="w-full flex items-center gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-full pl-3 pr-5 py-3 text-left active:scale-[0.99] transition-transform hover:bg-white/50 dark:hover:bg-white/5"
-              >
-                <span className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", e.kind === 'deposit' ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : e.kind === 'yield' ? "bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300" : "bg-rose-50 dark:bg-rose-500/15 text-rose-500 dark:text-rose-300")}>
-                  {e.kind === 'deposit' ? <ArrowDownCircle size={18} strokeWidth={2.5} /> : e.kind === 'yield' ? <TrendingUp size={18} strokeWidth={2.5} /> : <ArrowUpCircle size={18} strokeWidth={2.5} />}
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">{format(parseISO(e.date), 'dd/MM/yyyy', { locale: ptBR })} · {e.kind === 'deposit' ? 'Guardado' : e.kind === 'yield' ? 'Rendimento' : 'Retirado'}</span>
-                  <span className="block text-base font-medium text-slate-800 dark:text-[#EDEAF9] tracking-tight truncate">{e.note || (e.kind === 'deposit' ? 'Poupança' : e.kind === 'yield' ? 'Rendimento' : 'Retirada da poupança')}</span>
-                </span>
-                <span className={cn("font-heading font-medium tracking-tighter whitespace-nowrap shrink-0", e.kind === 'withdraw' ? "text-rose-400" : e.kind === 'yield' ? "text-amber-500" : "text-emerald-500")}>
-                  {e.kind === 'withdraw' ? '−' : '+'}{brl(e.amount)}
-                </span>
-              </button>
-            ))}
+            {monthEntries.map(e => {
+              const bank = e.bankId ? bankById.get(e.bankId) : undefined;
+              return (
+                <button
+                  key={e.id}
+                  type="button"
+                  onClick={() => onEdit(e)}
+                  className="w-full flex items-center gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-full pl-3 pr-5 py-3 text-left active:scale-[0.99] transition-transform hover:bg-white/50 dark:hover:bg-white/5"
+                >
+                  <span className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", e.kind === 'deposit' ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : e.kind === 'yield' ? "bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300" : "bg-rose-50 dark:bg-rose-500/15 text-rose-500 dark:text-rose-300")}>
+                    {e.kind === 'deposit' ? <ArrowDownCircle size={18} strokeWidth={2.5} /> : e.kind === 'yield' ? <TrendingUp size={18} strokeWidth={2.5} /> : <ArrowUpCircle size={18} strokeWidth={2.5} />}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-1.5 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                      {format(parseISO(e.date), 'dd/MM/yyyy', { locale: ptBR })} · {e.kind === 'deposit' ? 'Guardado' : e.kind === 'yield' ? 'Rendimento' : 'Retirado'}
+                      {bank && <><span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: bank.color }} /><span className="truncate">{bank.name}</span></>}
+                    </span>
+                    <span className="block text-base font-medium text-slate-800 dark:text-[#EDEAF9] tracking-tight truncate">{e.note || (e.kind === 'deposit' ? 'Poupança' : e.kind === 'yield' ? 'Rendimento' : 'Retirada da poupança')}</span>
+                  </span>
+                  <span className={cn("font-heading font-medium tracking-tighter whitespace-nowrap shrink-0", e.kind === 'withdraw' ? "text-rose-400" : e.kind === 'yield' ? "text-amber-500" : "text-emerald-500")}>
+                    {e.kind === 'withdraw' ? '−' : '+'}{brl(e.amount)}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

@@ -235,28 +235,48 @@ export async function deleteAllUserData(userId: string) {
   // Poupança: se a tabela ainda não existe (SQL não rodado), segue sem erro.
   const { error: savingsError } = await supabase.from('savings').delete().eq('userId', userId);
   if (savingsError && !isMissingSavingsTable(savingsError)) handleSupabaseError(savingsError, OperationType.DELETE, 'savings');
+  const { error: banksError } = await supabase.from('savings_banks').delete().eq('userId', userId);
+  if (banksError && !isMissingBankColumn(banksError)) handleSupabaseError(banksError, OperationType.DELETE, 'savings_banks');
 }
 
 // ----------------------------------------------------------------------------
 // Poupança (tabela "savings", ver supabase/savings.sql)
 // ----------------------------------------------------------------------------
 
-export type SavingsRow = { id: string; kind: 'deposit' | 'withdraw' | 'yield'; amount: number; date: string; note: string | null };
+export type SavingsRow = { id: string; kind: 'deposit' | 'withdraw' | 'yield'; amount: number; date: string; note: string | null; bankId?: string | null };
+export type SavingsBankRow = { id: string; name: string; color: string };
 
 /** A tabela ainda não existe (SQL não rodado)? */
 export const isMissingSavingsTable = (err: unknown) => {
   const m = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
-  return /savings/i.test(m) && /schema cache|does not exist|could not find the table/i.test(m);
+  return /could not find the table 'public\.savings'|relation "(public\.)?savings" does not exist/i.test(m);
+};
+/** Falta a coluna/tabela de bancos (SQL de poupança antigo)? */
+const isMissingBankColumn = (err: unknown) => {
+  const m = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
+  return /bankId|savings_banks/i.test(m);
 };
 
-export async function fetchSavings(userId: string): Promise<SavingsRow[]> {
-  const { data, error } = await supabase.from('savings').select('id, kind, amount, date, note').eq('userId', userId).order('date', { ascending: true });
+/** Devolve os registros e se o SQL com bancos já foi rodado. */
+export async function fetchSavings(userId: string): Promise<{ rows: SavingsRow[]; banksReady: boolean }> {
+  const first = await supabase.from('savings').select('id, kind, amount, date, note, bankId').eq('userId', userId).order('date', { ascending: true });
+  let data: unknown = first.data;
+  let error: unknown = first.error;
+  let banksReady = true;
+  if (error && isMissingBankColumn(error) && !isMissingSavingsTable(error)) {
+    banksReady = false;
+    const second = await supabase.from('savings').select('id, kind, amount, date, note').eq('userId', userId).order('date', { ascending: true });
+    data = second.data;
+    error = second.error;
+  }
   if (error) handleSupabaseError(error, OperationType.LIST, 'savings');
-  return (data ?? []) as SavingsRow[];
+  return { rows: (data ?? []) as SavingsRow[], banksReady };
 }
 
 export async function insertSaving(userId: string, row: Omit<SavingsRow, 'id'>) {
-  const { data, error } = await supabase.from('savings').insert({ userId, ...row }).select('id, kind, amount, date, note').single();
+  const payload: Record<string, unknown> = { userId, kind: row.kind, amount: row.amount, date: row.date, note: row.note };
+  if (row.bankId) payload.bankId = row.bankId;
+  const { data, error } = await supabase.from('savings').insert(payload).select('id, kind, amount, date, note').single();
   if (error) handleSupabaseError(error, OperationType.CREATE, 'savings');
   return data as SavingsRow;
 }
@@ -269,6 +289,29 @@ export async function updateSaving(id: string, patch: Partial<Omit<SavingsRow, '
 export async function deleteSaving(id: string) {
   const { error } = await supabase.from('savings').delete().eq('id', id);
   if (error) handleSupabaseError(error, OperationType.DELETE, 'savings');
+}
+
+export async function fetchSavingsBanks(userId: string): Promise<SavingsBankRow[]> {
+  const { data, error } = await supabase.from('savings_banks').select('id, name, color').eq('userId', userId).order('createdAt', { ascending: true });
+  if (error) handleSupabaseError(error, OperationType.LIST, 'savings_banks');
+  return (data ?? []) as SavingsBankRow[];
+}
+
+export async function insertSavingsBank(userId: string, bank: Omit<SavingsBankRow, 'id'>) {
+  const { data, error } = await supabase.from('savings_banks').insert({ userId, ...bank }).select('id, name, color').single();
+  if (error) handleSupabaseError(error, OperationType.CREATE, 'savings_banks');
+  return data as SavingsBankRow;
+}
+
+export async function updateSavingsBank(id: string, patch: Partial<Omit<SavingsBankRow, 'id'>>) {
+  const { error } = await supabase.from('savings_banks').update(patch).eq('id', id);
+  if (error) handleSupabaseError(error, OperationType.UPDATE, 'savings_banks');
+}
+
+/** Apagar um banco apaga também os registros dele (cascata no banco de dados). */
+export async function deleteSavingsBank(id: string) {
+  const { error } = await supabase.from('savings_banks').delete().eq('id', id);
+  if (error) handleSupabaseError(error, OperationType.DELETE, 'savings_banks');
 }
 
 export async function fetchSeriesSiblings(userId: string, seriesId: string): Promise<Transaction[]> {
