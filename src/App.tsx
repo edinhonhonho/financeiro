@@ -950,8 +950,12 @@ export default function App() {
   };
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  // Poupança: tabela própria ("savings"). Enquanto o SQL não foi rodado (modo 'legacy'),
+  // os registros ficam na tabela de lançamentos, com categoria reservada.
+  const [savingsMode, setSavingsMode] = useState<'table' | 'legacy'>('table');
+  const [savingsTable, setSavingsTable] = useState<SavingsEntry[]>([]);
   const [savingsRows, setSavingsRows] = useState<Transaction[]>([]);
-  const savingsEntries = useMemo(() => savingsRows.map(toSavingsEntry), [savingsRows]);
+  const savingsEntries = useMemo(() => (savingsMode === 'table' ? savingsTable : savingsRows.map(toSavingsEntry)), [savingsMode, savingsTable, savingsRows]);
   const [cards, setCards] = useState<Card[]>([]);
   const [dbPeople, setPeople] = useState<Person[]>([]);
   // Pessoa temporária: só o nome, guardado dentro dos próprios lançamentos (id "temp:Nome").
@@ -1758,6 +1762,18 @@ export default function App() {
     }
   }, [user]);
 
+  const loadSavings = React.useCallback(async () => {
+    if (!user) return;
+    try {
+      const rows = await api.fetchSavings(user.id);
+      setSavingsTable(rows.map(r => ({ id: r.id, kind: r.kind, amount: Number(r.amount), date: r.date, note: r.note ?? '' })));
+      setSavingsMode('table');
+    } catch (err) {
+      if (api.isMissingSavingsTable(err)) setSavingsMode('legacy');
+      else console.warn('Poupança indisponível:', err);
+    }
+  }, [user]);
+
   const loadCategories = React.useCallback(async () => {
     if (!user) return;
     try {
@@ -1780,6 +1796,7 @@ export default function App() {
     if (!user) {
       setTransactions([]);
       setSavingsRows([]);
+      setSavingsTable([]);
       setNotifications([]);
       setCards([]);
       setPeople([]);
@@ -1811,6 +1828,7 @@ export default function App() {
     loadCards();
     loadPeople();
     loadCategories();
+    loadSavings();
 
     const unsubscribeProfile = api.subscribeToTable('profiles', user.id, loadProfile);
     const unsubscribeNotifications = api.subscribeToTable('notifications', user.id, () => { loadNotifications(); loadTransactions(); });
@@ -1818,6 +1836,7 @@ export default function App() {
     const unsubscribeCards = api.subscribeToTable('cards', user.id, loadCards);
     const unsubscribePeople = api.subscribeToTable('people', user.id, loadPeople);
     const unsubscribeCategories = api.subscribeToTable('categories', user.id, loadCategories);
+    const unsubscribeSavings = api.subscribeToTable('savings', user.id, loadSavings);
 
     return () => {
       unsubscribeProfile();
@@ -1826,8 +1845,9 @@ export default function App() {
       unsubscribeCards();
       unsubscribePeople();
       unsubscribeCategories();
+      unsubscribeSavings();
     };
-  }, [user, loadProfile, loadTransactions, loadNotifications, loadCards, loadPeople, loadCategories]);
+  }, [user, loadProfile, loadTransactions, loadNotifications, loadCards, loadPeople, loadCategories, loadSavings]);
 
   const getTransactionEffectiveMonth = (t: Transaction) => {
     if (t.category === 'Fatura cartão' || t.category === 'Fatura Cartão') {
@@ -2866,15 +2886,15 @@ export default function App() {
   // Poupança: registrar quanto foi guardado (ou retirado) numa data.
   const [isSavingsOpen, setIsSavingsOpen] = useState(false);
   const [savingsEditing, setSavingsEditing] = useState<SavingsEntry | null>(null);
-  const [svKind, setSvKind] = useState<'deposit' | 'withdraw'>('deposit');
+  const [svKind, setSvKind] = useState<SavingsEntry['kind']>('deposit');
   const [svAmount, setSvAmount] = useState('');
   const [svDate, setSvDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [svNote, setSvNote] = useState('');
   const [svSaving, setSvSaving] = useState(false);
-  const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string }) => {
+  const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string; kind?: SavingsEntry['kind'] }) => {
     const e = opts?.entry ?? null;
     setSavingsEditing(e);
-    setSvKind(e?.kind ?? 'deposit');
+    setSvKind(e?.kind ?? opts?.kind ?? 'deposit');
     setSvAmount(e ? maskCurrency(String(Math.round(e.amount * 100))) : opts?.amount ? maskCurrency(String(Math.round(opts.amount * 100))) : '');
     setSvDate(e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd'));
     setSvNote(e?.note ?? '');
@@ -2883,43 +2903,56 @@ export default function App() {
   const handleSaveSavings = async () => {
     if (!user || svSaving) return;
     const amount = parseCurrency(svAmount);
-    if (!amount || amount <= 0) { showAlert('Valor necessário', 'Informe quanto foi guardado.'); return; }
+    if (!amount || amount <= 0) { showAlert('Valor necessário', 'Informe o valor.'); return; }
     if (!svDate) { showAlert('Data necessária', 'Informe a data.'); return; }
+    if (savingsMode === 'legacy' && svKind === 'yield') { showAlert('Rendimento indisponível', 'Para registrar rendimento, rode o arquivo supabase/savings.sql no SQL Editor do Supabase.'); return; }
     if (!requireOnline('Registrar poupança')) return;
     setSvSaving(true);
     try {
-      const description = svNote.trim() || (svKind === 'deposit' ? 'Poupança' : 'Retirada da poupança');
-      const type: TransactionType = svKind === 'deposit' ? 'income' : 'expense';
-      if (savingsEditing) {
-        await api.updateTransaction(savingsEditing.id, { type, description, amount, date: svDate, actualDate: svDate });
-        setSavingsRows(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, type, description, amount, date: svDate, actualDate: svDate } : r));
+      const note = svNote.trim();
+      if (savingsMode === 'table') {
+        if (savingsEditing) {
+          await api.updateSaving(savingsEditing.id, { kind: svKind, amount, date: svDate, note: note || null });
+          setSavingsTable(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, kind: svKind, amount, date: svDate, note } : r));
+        } else {
+          const row = await api.insertSaving(user.id, { kind: svKind, amount, date: svDate, note: note || null });
+          setSavingsTable(prev => [...prev, { id: row.id, kind: row.kind, amount: Number(row.amount), date: row.date, note }]);
+        }
       } else {
-        const row = {
-          id: api.newTransactionId(),
-          userId: user.id,
-          type,
-          description,
-          amount,
-          date: svDate,
-          category: SAVINGS_CATEGORY,
-          recurrence: 'none' as RecurrenceType,
-          recurrenceEndDate: null,
-          installments: null,
-          status: 'actual' as const,
-          cardId: null,
-          payerPayee: 'poupanca',
-          assignments: [],
-          linkedToCard: false,
-          linkedTransactionId: null,
-          seriesId: null,
-          actualDate: svDate,
-          owedByPerson: null
-        } as Transaction & { userId: string };
-        await api.insertTransactions([row]);
-        setSavingsRows(prev => (prev.some(r => r.id === row.id) ? prev : [...prev, row]));
+        // Modo provisório (SQL ainda não rodado): guarda como lançamento com categoria reservada.
+        const description = note || (svKind === 'deposit' ? 'Poupança' : 'Retirada da poupança');
+        const type: TransactionType = svKind === 'deposit' ? 'income' : 'expense';
+        if (savingsEditing) {
+          await api.updateTransaction(savingsEditing.id, { type, description, amount, date: svDate, actualDate: svDate });
+          setSavingsRows(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, type, description, amount, date: svDate, actualDate: svDate } : r));
+        } else {
+          const row = {
+            id: api.newTransactionId(),
+            userId: user.id,
+            type,
+            description,
+            amount,
+            date: svDate,
+            category: SAVINGS_CATEGORY,
+            recurrence: 'none' as RecurrenceType,
+            recurrenceEndDate: null,
+            installments: null,
+            status: 'actual' as const,
+            cardId: null,
+            payerPayee: 'poupanca',
+            assignments: [],
+            linkedToCard: false,
+            linkedTransactionId: null,
+            seriesId: null,
+            actualDate: svDate,
+            owedByPerson: null
+          } as Transaction & { userId: string };
+          await api.insertTransactions([row]);
+          setSavingsRows(prev => (prev.some(r => r.id === row.id) ? prev : [...prev, row]));
+        }
+        void loadTransactions();
       }
       setIsSavingsOpen(false);
-      void loadTransactions();
     } catch (err) {
       showAlert('Não foi possível salvar a poupança', extractErrorMessage(err));
     } finally {
@@ -2931,10 +2964,15 @@ export default function App() {
     if (!requireOnline('Excluir um registro da poupança')) return;
     setSvSaving(true);
     try {
-      await api.deleteTransactions([savingsEditing.id]);
-      setSavingsRows(prev => prev.filter(r => r.id !== savingsEditing.id));
+      if (savingsMode === 'table') {
+        await api.deleteSaving(savingsEditing.id);
+        setSavingsTable(prev => prev.filter(r => r.id !== savingsEditing.id));
+      } else {
+        await api.deleteTransactions([savingsEditing.id]);
+        setSavingsRows(prev => prev.filter(r => r.id !== savingsEditing.id));
+        void loadTransactions();
+      }
       setIsSavingsOpen(false);
-      void loadTransactions();
     } catch (err) {
       showAlert('Não foi possível excluir', extractErrorMessage(err));
     } finally {
@@ -5361,6 +5399,15 @@ export default function App() {
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
+          onClick={() => setActiveTab('poupanca')}
+          className={cn("w-11 h-11 rounded-full border flex items-center justify-center", activeTab === 'poupanca' ? "border-primary bg-primary/10 text-primary" : "border-slate-200/70 dark:border-white/[0.15] text-slate-600 dark:text-[#D8D5F2]")}
+          aria-label="Poupança"
+          title="Poupança"
+        >
+          <PiggyBank size={18} />
+        </button>
+        <button
+          type="button"
           onClick={toggleHideValues}
           className="w-11 h-11 rounded-full border border-slate-200/70 dark:border-white/[0.15] flex items-center justify-center text-slate-600 dark:text-[#D8D5F2]"
           aria-label={hideValues ? 'Mostrar valores' : 'Esconder valores'}
@@ -6273,11 +6320,6 @@ export default function App() {
           onClick={() => setActiveTab('pessoas')}
           icon={<Users />}
         />
-        <MobileNavItem
-          active={activeTab === 'poupanca'}
-          onClick={() => setActiveTab('poupanca')}
-          icon={<PiggyBank />}
-        />
 
         <Dialog open={isNotificationsOpen && !isDesktopView} onOpenChange={setIsNotificationsOpen}>
           <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257] h-[85dvh] sm:h-auto sm:max-h-[85vh] flex flex-col">
@@ -6544,10 +6586,15 @@ export default function App() {
                 <DialogDescription className="text-xs leading-relaxed">Quanto você guardou nesta data. Isso não entra em receitas nem em despesas.</DialogDescription>
               </DialogHeader>
               <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full">
-                {([['deposit', 'Guardei'], ['withdraw', 'Retirei']] as const).map(([k, l]) => (
-                  <button key={k} type="button" onClick={() => setSvKind(k)} aria-pressed={svKind === k} className={cn("flex-1 h-10 rounded-full text-sm font-medium transition-all", svKind === k ? (k === 'deposit' ? "bg-emerald-400 text-white shadow-sm" : "bg-rose-400 text-white shadow-sm") : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
+                {([['deposit', 'Guardei'], ['withdraw', 'Retirei'], ['yield', 'Rendimento']] as const).map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setSvKind(k)} aria-pressed={svKind === k} className={cn("flex-1 h-10 rounded-full text-sm font-medium transition-all", svKind === k ? (k === 'deposit' ? "bg-emerald-400 text-white shadow-sm" : k === 'yield' ? "bg-amber-400 text-white shadow-sm" : "bg-rose-400 text-white shadow-sm") : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
                 ))}
               </div>
+              {svKind === 'yield' && (
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] -mt-2 ml-1 leading-relaxed">
+                  {savingsMode === 'legacy' ? 'Para ativar o rendimento, rode o arquivo supabase/savings.sql no Supabase.' : 'Juros que o dinheiro guardado rendeu. Soma ao total, mas não conta como valor guardado por você.'}
+                </p>
+              )}
               <div className="space-y-1">
                 <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Valor</Label>
                 <div className="relative">
@@ -6570,7 +6617,7 @@ export default function App() {
               <div className="space-y-1">
                 <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Observação (opcional)</Label>
                 <Input
-                  placeholder="Ex: Reserva de emergência"
+                  placeholder={svKind === 'yield' ? 'Ex: Rendimento do CDB' : 'Ex: Reserva de emergência'}
                   className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
                   value={svNote}
                   onChange={(e) => setSvNote(e.target.value)}
@@ -6584,7 +6631,7 @@ export default function App() {
                   </button>
                 )}
                 <button type="button" onClick={() => setIsSavingsOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
-                <Button onClick={handleSaveSavings} disabled={svSaving || !parseCurrency(svAmount)} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
+                <Button onClick={handleSaveSavings} disabled={svSaving || !parseCurrency(svAmount) || (savingsMode === 'legacy' && svKind === 'yield')} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
                   {svSaving ? 'Salvando…' : 'Salvar'}
                 </Button>
               </div>
@@ -8763,7 +8810,7 @@ export default function App() {
                 entries={savingsEntries}
                 month={currentDate}
                 onMonthChange={setCurrentDate}
-                onNew={() => openSavings()}
+                onNew={(kind) => openSavings({ kind })}
                 onEdit={(e) => openSavings({ entry: e })}
               />
             </motion.div>

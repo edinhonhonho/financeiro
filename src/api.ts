@@ -231,6 +231,44 @@ export async function deleteAllUserData(userId: string) {
 
   const { error: peopleError } = await supabase.from('people').delete().eq('userId', userId);
   if (peopleError) handleSupabaseError(peopleError, OperationType.DELETE, 'people');
+
+  // Poupança: se a tabela ainda não existe (SQL não rodado), segue sem erro.
+  const { error: savingsError } = await supabase.from('savings').delete().eq('userId', userId);
+  if (savingsError && !isMissingSavingsTable(savingsError)) handleSupabaseError(savingsError, OperationType.DELETE, 'savings');
+}
+
+// ----------------------------------------------------------------------------
+// Poupança (tabela "savings", ver supabase/savings.sql)
+// ----------------------------------------------------------------------------
+
+export type SavingsRow = { id: string; kind: 'deposit' | 'withdraw' | 'yield'; amount: number; date: string; note: string | null };
+
+/** A tabela ainda não existe (SQL não rodado)? */
+export const isMissingSavingsTable = (err: unknown) => {
+  const m = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
+  return /savings/i.test(m) && /schema cache|does not exist|could not find the table/i.test(m);
+};
+
+export async function fetchSavings(userId: string): Promise<SavingsRow[]> {
+  const { data, error } = await supabase.from('savings').select('id, kind, amount, date, note').eq('userId', userId).order('date', { ascending: true });
+  if (error) handleSupabaseError(error, OperationType.LIST, 'savings');
+  return (data ?? []) as SavingsRow[];
+}
+
+export async function insertSaving(userId: string, row: Omit<SavingsRow, 'id'>) {
+  const { data, error } = await supabase.from('savings').insert({ userId, ...row }).select('id, kind, amount, date, note').single();
+  if (error) handleSupabaseError(error, OperationType.CREATE, 'savings');
+  return data as SavingsRow;
+}
+
+export async function updateSaving(id: string, patch: Partial<Omit<SavingsRow, 'id'>>) {
+  const { error } = await supabase.from('savings').update(patch).eq('id', id);
+  if (error) handleSupabaseError(error, OperationType.UPDATE, 'savings');
+}
+
+export async function deleteSaving(id: string) {
+  const { error } = await supabase.from('savings').delete().eq('id', id);
+  if (error) handleSupabaseError(error, OperationType.DELETE, 'savings');
 }
 
 export async function fetchSeriesSiblings(userId: string, seriesId: string): Promise<Transaction[]> {
