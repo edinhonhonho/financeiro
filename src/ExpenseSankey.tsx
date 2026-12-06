@@ -1,92 +1,115 @@
 import { useMemo } from 'react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 
-export type ExpenseFlow = { category: string; method: string; value: number };
+export type ExpenseFlow = { category: string; value: number };
 
 const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const MAX_CATEGORIES = 8;
+const MAX_CATEGORIES = 9;
+/** Categorias pequenas e a própria "Outras" ficam juntas sob este nome. */
+export const OTHER_CATEGORY = 'Outras';
 
-type NodeData = { name: string; color: string };
+type NodeData = { name: string; color: string; real: number; always?: boolean };
 
 /**
- * Diagrama de Sankey das despesas do mês: o total à esquerda, aberto em
- * categorias (meio) e, à direita, por onde saiu o dinheiro (conta ou cada cartão).
+ * Sankey do mês: à esquerda, de onde veio o dinheiro (receitas); à direita, para onde foi:
+ * cada categoria de despesa, o que sobrou e — sempre por último — o que foi poupado.
  * A largura de cada faixa é proporcional ao valor.
  */
 export function ExpenseSankey({
+  income,
+  saved,
   flows,
-  categoryColor,
-  methodColor
+  categoryColor
 }: {
+  income: number;
+  /** Guardado − retirado no mês (negativo = retirou mais do que guardou). */
+  saved: number;
   flows: ExpenseFlow[];
   categoryColor: (name: string) => string;
-  methodColor: (name: string) => string;
 }) {
-  const { data, total } = useMemo(() => {
-    const positive = flows.filter(f => f.value > 0.004);
+  const model = useMemo(() => {
     const byCat = new Map<string, number>();
-    positive.forEach(f => byCat.set(f.category, (byCat.get(f.category) ?? 0) + f.value));
-    const ranked = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
-    const keep = new Set(ranked.slice(0, MAX_CATEGORIES).map(([k]) => k));
-    const OTHER = 'Demais categorias';
-    const catKey = (c: string) => (keep.has(c) ? c : OTHER);
+    flows.filter(f => f.value > 0.004).forEach(f => byCat.set(f.category, (byCat.get(f.category) ?? 0) + f.value));
+    // As maiores ficam; o resto (e a "Outras" de verdade) vira uma só "Outras".
+    const ranked = [...byCat.entries()].filter(([c]) => c !== OTHER_CATEGORY).sort((a, b) => b[1] - a[1]);
+    const shown = ranked.slice(0, MAX_CATEGORIES);
+    const otherValue = (byCat.get(OTHER_CATEGORY) ?? 0) + ranked.slice(MAX_CATEGORIES).reduce((a, [, v]) => a + v, 0);
+    const targets: NodeData[] = shown.map(([c, v]) => ({ name: c, color: categoryColor(c), real: v }));
+    if (otherValue > 0.004) targets.push({ name: OTHER_CATEGORY, color: '#9C93BE', real: otherValue });
 
-    const nodes: NodeData[] = [{ name: 'Despesas', color: '#8A7FF5' }];
-    const idx = new Map<string, number>();
-    const add = (key: string, node: NodeData) => { idx.set(key, nodes.length); nodes.push(node); };
+    const expenses = targets.reduce((a, t) => a + t.real, 0);
+    const savedPos = Math.max(0, saved);
+    const withdrawn = Math.max(0, -saved);
+    const available = Math.max(0, income) + withdrawn;
+    const outflow = expenses + savedPos;
+    const deficit = Math.max(0, outflow - available);
+    const leftover = Math.max(0, available - outflow);
 
-    const catTotals = new Map<string, number>();
-    positive.forEach(f => catTotals.set(catKey(f.category), (catTotals.get(catKey(f.category)) ?? 0) + f.value));
-    [...catTotals.entries()].sort((a, b) => b[1] - a[1]).forEach(([c]) => add(`c:${c}`, { name: c, color: c === OTHER ? '#9C93BE' : categoryColor(c) }));
+    const sources: NodeData[] = [];
+    if (income > 0) sources.push({ name: 'Receitas', color: '#1EBE8C', real: income });
+    if (withdrawn > 0) sources.push({ name: 'Retirada da poupança', color: '#FBBF24', real: withdrawn });
+    if (deficit > 0.004) sources.push({ name: 'Além da receita', color: '#F5493A', real: deficit });
 
-    const methods = Array.from(new Set(positive.map(f => f.method)));
-    methods.forEach(m => add(`m:${m}`, { name: m, color: methodColor(m) }));
+    if (leftover > 0.004) targets.push({ name: 'Sobra', color: '#94A3B8', real: leftover });
+    // Poupado: sempre o último (embaixo), mesmo zerado.
+    targets.push({ name: 'Poupado', color: '#6366F1', real: savedPos, always: true });
 
+    const totalFlow = sources.reduce((a, s) => a + s.real, 0);
+    if (totalFlow <= 0.004 || sources.length === 0) return null;
+
+    const nodes = [...sources, ...targets];
     const links: Array<{ source: number; target: number; value: number }> = [];
-    catTotals.forEach((v, c) => links.push({ source: 0, target: idx.get(`c:${c}`)!, value: Math.round(v * 100) / 100 }));
-    const pair = new Map<string, number>();
-    positive.forEach(f => { const k = `${catKey(f.category)}\u0000${f.method}`; pair.set(k, (pair.get(k) ?? 0) + f.value); });
-    pair.forEach((v, k) => {
-      const [c, m] = k.split('\u0000');
-      links.push({ source: idx.get(`c:${c}`)!, target: idx.get(`m:${m}`)!, value: Math.round(v * 100) / 100 });
+    targets.forEach((t, ti) => {
+      // Zerado ainda precisa de uma faixa mínima para o nó aparecer.
+      const v = t.always && t.real < totalFlow * 0.004 ? totalFlow * 0.004 : t.real;
+      if (v <= 0) return;
+      sources.forEach((s, si) => links.push({ source: si, target: sources.length + ti, value: v * (s.real / totalFlow) }));
     });
-    return { data: { nodes, links }, total: positive.reduce((a, f) => a + f.value, 0) };
-  }, [flows, categoryColor, methodColor]);
+    return { data: { nodes, links }, totalFlow, sourceCount: sources.length };
+  }, [income, saved, flows, categoryColor]);
 
-  if (data.links.length === 0) {
-    return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem despesas neste mês.</p>;
+  if (!model) {
+    return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem receitas nem despesas neste mês.</p>;
   }
 
-  const height = Math.max(300, Math.min(520, 120 + data.nodes.length * 26));
+  const height = Math.max(300, Math.min(540, 150 + model.data.nodes.length * 24));
 
   return (
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <Sankey
-          data={data}
+          data={model.data}
           nodePadding={16}
           nodeWidth={12}
           linkCurvature={0.5}
-          margin={{ top: 8, right: 150, bottom: 8, left: 96 }}
+          margin={{ top: 10, right: 210, bottom: 22, left: 130 }}
           sort={false}
           node={(p: any) => {
-            const node = p.payload as NodeData & { value: number; depth: number };
-            const first = node.depth === 0;
-            const last = p.x + p.width > p.containerWidth - 160;
-            const labelX = first ? p.x - 8 : p.x + p.width + 8;
-            const pct = total > 0 ? Math.round((node.value / total) * 100) : 0;
+            const node = p.payload as NodeData & { depth: number };
+            const isSource = node.depth === 0;
+            const labelX = isSource ? p.x - 8 : p.x + p.width + 8;
+            const pct = Math.round((node.real / model.totalFlow) * 100);
+            const h = Math.max(3, p.height);
+            const twoLines = h >= 30;
+            const cls = "stroke-white dark:stroke-[#312E68]";
             return (
               <g>
-                <rect x={p.x} y={p.y} width={p.width} height={Math.max(2, p.height)} rx={4} fill={node.color} />
-                {p.height > 14 && (
+                <rect x={p.x} y={p.y} width={p.width} height={h} rx={4} fill={node.color} />
+                {twoLines ? (
                   <>
-                    <text x={labelX} y={p.y + p.height / 2 - 2} textAnchor={first ? 'end' : 'start'} fontSize={12} fontWeight={500} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className="text-slate-700 dark:text-[#EDEAF9] stroke-white dark:stroke-[#312E68]" style={{ paintOrder: 'stroke' }}>
+                    <text x={labelX} y={p.y + h / 2 - 2} textAnchor={isSource ? 'end' : 'start'} fontSize={12} fontWeight={500} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
                       {node.name}
                     </text>
-                    <text x={labelX} y={p.y + p.height / 2 + 12} textAnchor={first ? 'end' : 'start'} fontSize={11} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className="text-slate-500 dark:text-[#C0BCE2] stroke-white dark:stroke-[#312E68]" style={{ paintOrder: 'stroke' }}>
-                      {brl(node.value)}{first || last ? '' : ` · ${pct}%`}
+                    <text x={labelX} y={p.y + h / 2 + 12} textAnchor={isSource ? 'end' : 'start'} fontSize={11} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-500 dark:text-[#C0BCE2] ${cls}`} style={{ paintOrder: 'stroke' }}>
+                      {brl(node.real)}{isSource && model.sourceCount === 1 ? '' : ` · ${pct}%`}
                     </text>
                   </>
+                ) : (
+                  // Faixa fina: nome e valor na mesma linha, para todas as categorias aparecerem.
+                  <text x={labelX} y={p.y + h / 2 + 4} textAnchor={isSource ? 'end' : 'start'} fontSize={11.5} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
+                    <tspan fontWeight={500}>{node.name}</tspan>
+                    <tspan className="text-slate-500 dark:text-[#C0BCE2]" dx={6}>{brl(node.real)} · {pct}%</tspan>
+                  </text>
                 )}
               </g>
             );

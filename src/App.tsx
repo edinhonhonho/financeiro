@@ -2872,26 +2872,25 @@ export default function App() {
     })).filter(d => d.value > 0);
   }, [transactions, currentDate, cards, onlyCompleted]);
 
-  // Diagrama de Sankey (página inicial, computador): mesmas despesas do gráfico por categoria,
-  // abertas por forma de pagamento (conta ou cada cartão).
+  // Diagrama de Sankey (página inicial, computador): receitas -> despesas por categoria, sobra e poupado.
   const sankeyFlows = useMemo<ExpenseFlow[]>(() => {
     const targetMonth = format(currentDate, 'yyyy-MM');
-    const map = new Map<string, ExpenseFlow>();
+    const map = new Map<string, number>();
     transactions.forEach(t => {
       if (isBillPaymentRow(t) || (t.type !== 'expense' && t.type !== 'card_purchase')) return;
       if (format(getTransactionEffectiveMonth(t), 'yyyy-MM') !== targetMonth) return;
       if (onlyCompleted && effectiveStatus(t) !== 'actual') return;
       const category = t.category && t.category.trim() ? t.category : 'Outras';
-      const method = t.type === 'card_purchase' ? (cards.find(c => c.id === t.cardId)?.name ?? 'Cartão') : 'Conta';
-      const key = `${category}\u0000${method}`;
-      const cur = map.get(key) ?? { category, method, value: 0 };
-      cur.value += billAmount(t);
-      map.set(key, cur);
+      map.set(category, (map.get(category) ?? 0) + billAmount(t));
     });
-    return [...map.values()];
+    return [...map.entries()].map(([category, value]) => ({ category, value }));
   }, [transactions, currentDate, cards, onlyCompleted]);
   const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
-  const sankeyMethodColor = React.useCallback((name: string) => cards.find(c => c.name === name)?.color || '#64748B', [cards]);
+  // Poupado no mês = guardado − retirado (rendimento é ganho do dinheiro, não sai da receita).
+  const sankeySaved = useMemo(() => {
+    const key = format(currentDate, 'yyyy-MM');
+    return savingsEntries.filter(e => e.date.slice(0, 7) === key).reduce((a, e) => a + (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0), 0);
+  }, [savingsEntries, currentDate]);
 
   // 7 meses com o mês selecionado sempre no meio (3 antes, 3 depois). Segue o
   // mesmo critério do balanço: tudo do mês, ou só o concluído.
@@ -7880,11 +7879,10 @@ export default function App() {
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-1">
                       <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Para onde foi o dinheiro</h3>
                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
-                        Despesas de {format(currentDate, 'MMMM', { locale: ptBR })}: categoria → conta ou cartão
-                        {homeIncome > 0 && homeExpense > 0 && <> · {homeIncome >= homeExpense ? `sobrou ${Math.round(((homeIncome - homeExpense) / homeIncome) * 100)}% da receita` : 'gastou mais do que recebeu'}</>}
+                        Receitas de {format(currentDate, 'MMMM', { locale: ptBR })} → despesas por categoria e o que foi poupado
                       </p>
                     </div>
-                    <ExpenseSankey flows={sankeyFlows} categoryColor={sankeyCategoryColor} methodColor={sankeyMethodColor} />
+                    <ExpenseSankey income={homeIncome} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
                   </CardContent>
                 </ShadcnCard>
               </div>
