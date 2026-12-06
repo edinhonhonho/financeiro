@@ -75,6 +75,7 @@ import { ImageCropper } from './ImageCropper';
 import { useDragScroll } from './useDragScroll';
 import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
+import { ExpenseSankey, type ExpenseFlow } from './ExpenseSankey';
 import { SavingsView, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
@@ -2871,6 +2872,27 @@ export default function App() {
     })).filter(d => d.value > 0);
   }, [transactions, currentDate, cards, onlyCompleted]);
 
+  // Diagrama de Sankey (página inicial, computador): mesmas despesas do gráfico por categoria,
+  // abertas por forma de pagamento (conta ou cada cartão).
+  const sankeyFlows = useMemo<ExpenseFlow[]>(() => {
+    const targetMonth = format(currentDate, 'yyyy-MM');
+    const map = new Map<string, ExpenseFlow>();
+    transactions.forEach(t => {
+      if (isBillPaymentRow(t) || (t.type !== 'expense' && t.type !== 'card_purchase')) return;
+      if (format(getTransactionEffectiveMonth(t), 'yyyy-MM') !== targetMonth) return;
+      if (onlyCompleted && effectiveStatus(t) !== 'actual') return;
+      const category = t.category && t.category.trim() ? t.category : 'Outras';
+      const method = t.type === 'card_purchase' ? (cards.find(c => c.id === t.cardId)?.name ?? 'Cartão') : 'Conta';
+      const key = `${category}\u0000${method}`;
+      const cur = map.get(key) ?? { category, method, value: 0 };
+      cur.value += billAmount(t);
+      map.set(key, cur);
+    });
+    return [...map.values()];
+  }, [transactions, currentDate, cards, onlyCompleted]);
+  const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
+  const sankeyMethodColor = React.useCallback((name: string) => cards.find(c => c.name === name)?.color || '#64748B', [cards]);
+
   // 7 meses com o mês selecionado sempre no meio (3 antes, 3 depois). Segue o
   // mesmo critério do balanço: tudo do mês, ou só o concluído.
   const evolutionData = useMemo(() => {
@@ -2903,27 +2925,30 @@ export default function App() {
   const exportList = computeExportList();
 
   // Poupança: registrar quanto foi guardado (ou retirado) numa data.
-  const [isSavingsOpen, setIsSavingsOpen] = useState(false);
+  // Poupança usa o mesmo "Novo lançamento": é só trocar para o cofrinho ao lado de Receita/Despesa.
+  const [isSavingsMode, setIsSavingsMode] = useState(false);
   const [savingsEditing, setSavingsEditing] = useState<SavingsEntry | null>(null);
   const [svKind, setSvKind] = useState<SavingsEntry['kind']>('deposit');
   const [svBank, setSvBank] = useState('');
-  const [svAmount, setSvAmount] = useState('');
-  const [svDate, setSvDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [svNote, setSvNote] = useState('');
   const [svSaving, setSvSaving] = useState(false);
   const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string; kind?: SavingsEntry['kind']; bankId?: string | null }) => {
+    handleOpenRegistrar();
     const e = opts?.entry ?? null;
     setSavingsEditing(e);
     setSvKind(e?.kind ?? opts?.kind ?? 'deposit');
     setSvBank(e ? (e.bankId ?? '') : (opts?.bankId ?? (savingsBanks.length === 1 ? savingsBanks[0].id : '')));
-    setSvAmount(e ? maskCurrency(String(Math.round(e.amount * 100))) : opts?.amount ? maskCurrency(String(Math.round(opts.amount * 100))) : '');
-    setSvDate(e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd'));
     setSvNote(e?.note ?? '');
-    setIsSavingsOpen(true);
+    setAmountInput(e ? maskCurrency(String(Math.round(e.amount * 100))) : opts?.amount ? maskCurrency(String(Math.round(opts.amount * 100))) : '0,00');
+    setNewTransaction(prev => ({ ...prev, date: e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd') }));
+    setIsSavingsMode(true);
   };
+  useEffect(() => { if (!isRegistrarOpen) { setIsSavingsMode(false); setSavingsEditing(null); } }, [isRegistrarOpen]);
+
   const handleSaveSavings = async () => {
     if (!user || svSaving) return;
-    const amount = parseCurrency(svAmount);
+    const amount = parseCurrency(amountInput);
+    const svDate = (newTransaction.date as string) || '';
     if (!amount || amount <= 0) { showAlert('Valor necessário', 'Informe o valor.'); return; }
     if (!svDate) { showAlert('Data necessária', 'Informe a data.'); return; }
     if (savingsMode === 'legacy' && svKind === 'yield') { showAlert('Rendimento indisponível', 'Para registrar rendimento, rode o arquivo supabase/savings.sql no SQL Editor do Supabase.'); return; }
@@ -2973,7 +2998,7 @@ export default function App() {
         }
         void loadTransactions();
       }
-      setIsSavingsOpen(false);
+      setIsRegistrarOpen(false);
     } catch (err) {
       showAlert('Não foi possível salvar a poupança', extractErrorMessage(err));
     } finally {
@@ -2993,7 +3018,7 @@ export default function App() {
         setSavingsRows(prev => prev.filter(r => r.id !== savingsEditing.id));
         void loadTransactions();
       }
-      setIsSavingsOpen(false);
+      setIsRegistrarOpen(false);
     } catch (err) {
       showAlert('Não foi possível excluir', extractErrorMessage(err));
     } finally {
@@ -3010,7 +3035,7 @@ export default function App() {
     setBankEditing(b ?? null);
     setBankName(b?.name ?? '');
     setBankColor(b?.color ?? BANK_COLORS[savingsBanks.length % BANK_COLORS.length]);
-    if (fromSavings) setIsSavingsOpen(false);
+    void fromSavings;
     setIsBankOpen(true);
   };
   const handleSaveBank = async () => {
@@ -3026,6 +3051,7 @@ export default function App() {
       } else {
         const row = await api.insertSavingsBank(user.id, { name, color: bankColor });
         setSavingsBanks(prev => [...prev, row]);
+        if (isRegistrarOpen && isSavingsMode) setSvBank(row.id);
       }
       setIsBankOpen(false);
     } catch (err) {
@@ -3051,12 +3077,12 @@ export default function App() {
       setBankSaving(false);
     }
   };
-  /** Do "Novo lançamento": leva o valor e a data já digitados para o registro de poupança. */
+  /** Cofrinho do "Novo lançamento": passa o mesmo formulário para o modo poupança (valor e data são mantidos). */
   const savingsFromRegistrar = () => {
-    const amount = parseCurrency(amountInput) || 0;
-    const date = (newTransaction.date as string) || format(new Date(), 'yyyy-MM-dd');
-    setIsRegistrarOpen(false);
-    openSavings({ amount, date });
+    setSavingsEditing(null);
+    setSvKind('deposit');
+    if (!svBank && savingsBanks.length === 1) setSvBank(savingsBanks[0].id);
+    setIsSavingsMode(true);
   };
 
   const handleSaveRefund = async () => {
@@ -3794,6 +3820,10 @@ export default function App() {
   };
 
   const handleOpenRegistrar = (typeOverride?: TransactionType) => {
+    setIsSavingsMode(false);
+    setSavingsEditing(null);
+    setSvKind('deposit');
+    setSvNote('');
     setRegistrarStep(0);
     setEditingTransaction(null);
     setAssignmentMode('single');
@@ -4270,7 +4300,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const anyOverlayOpen = isRegistrarOpen || !!confirmingTransaction || isProfileOpen || isCategoriasOpen ||
     isPessoasOpen || isNotificationsOpen || !!sharedTxDetail || showPersonForm || showCardForm ||
-    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isSavingsOpen || isBankOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
+    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isBankOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
   const navRef = useRef({ fromPop: false, ignorePops: 0, overlayPushed: false, closedByPop: false, mounted: false });
   const backStateRef = useRef({ activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen });
   backStateRef.current = { activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen };
@@ -5454,6 +5484,51 @@ export default function App() {
             {notificationsListBody}
     </>
   );
+  // Campos do registro de poupança (usados no "Novo lançamento" do computador e do celular).
+  const savingsLabel = "text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1";
+  const savingsKindToggle = (
+    <div className="space-y-2">
+      <Label className={savingsLabel}>O que aconteceu?</Label>
+      <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full">
+        {([['deposit', 'Guardei'], ['withdraw', 'Retirei'], ['yield', 'Rendimento']] as const).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setSvKind(k)} aria-pressed={svKind === k} className={cn("flex-1 h-10 rounded-full text-sm font-medium transition-all", svKind === k ? (k === 'deposit' ? "bg-emerald-400 text-white shadow-sm" : k === 'yield' ? "bg-amber-400 text-white shadow-sm" : "bg-rose-400 text-white shadow-sm") : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
+        ))}
+      </div>
+      {svKind === 'yield' && (
+        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
+          {savingsMode === 'legacy' ? 'Para ativar o rendimento, rode o arquivo supabase/savings.sql no Supabase.' : 'Juros que o dinheiro guardado rendeu. Soma ao total, mas não conta como valor guardado por você.'}
+        </p>
+      )}
+    </div>
+  );
+  const savingsNoteField = (
+    <div className="space-y-2">
+      <Label className={savingsLabel}>Observação (opcional)</Label>
+      <Input
+        placeholder={svKind === 'yield' ? 'Ex: Rendimento do CDB' : 'Ex: Reserva de emergência'}
+        className="h-12 rounded-[14px] border-none bg-white dark:bg-[#312E68] font-normal text-base px-5 shadow-sm"
+        value={svNote}
+        onChange={(e) => setSvNote(e.target.value)}
+      />
+    </div>
+  );
+  const savingsBankPicker = savingsMode === 'table' && banksReady ? (
+    <div className="space-y-2">
+      <Label className={savingsLabel}>Banco</Label>
+      <div className="flex flex-wrap gap-2">
+        {savingsBanks.map(b => (
+          <button key={b.id} type="button" onClick={() => setSvBank(b.id)} aria-pressed={svBank === b.id} className={cn("h-10 px-4 rounded-full text-sm font-medium flex items-center gap-2 border-2 transition-colors bg-white dark:bg-[#312E68]", svBank === b.id ? "border-primary text-primary" : "border-transparent text-slate-500 dark:text-[#B4B0D8]")}>
+            <span className="w-3 h-3 rounded-full" style={{ backgroundColor: b.color }} />{b.name}
+          </button>
+        ))}
+        {savingsBanks.length > 0 && (
+          <button type="button" onClick={() => setSvBank('')} aria-pressed={svBank === ''} className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors bg-white dark:bg-[#312E68]", svBank === '' ? "border-primary text-primary" : "border-transparent text-slate-400 dark:text-[#B4B0D8]")}>Sem banco</button>
+        )}
+        <button type="button" onClick={() => openBank(undefined, true)} className="h-10 px-3 rounded-full text-sm font-medium text-primary hover:bg-primary/10 flex items-center gap-1"><Plus size={14} strokeWidth={3} /> Novo banco</button>
+      </div>
+    </div>
+  ) : null;
+
   // Celular: seletor da "Carteira" (Cartões | Poupança), no topo das duas páginas.
   const walletSwitch = (
     <div className="md:hidden flex bg-slate-100 dark:bg-[#3B3874] p-1 rounded-full w-fit" role="group" aria-label="Carteira">
@@ -5699,7 +5774,7 @@ export default function App() {
                 {registrarStep > 0 ? <ChevronLeft size={20} /> : <X size={20} />}
               </button>
               <div className="flex items-center gap-1.5">
-                {([0, 1, 2] as const).map(s => (
+                {([0, 1, 2] as const).filter(s => s <= (isSavingsMode ? 1 : 2)).map(s => (
                   <button
                     key={s}
                     type="button"
@@ -5709,7 +5784,11 @@ export default function App() {
                   />
                 ))}
               </div>
-              {editingTransaction && !editingTransaction.id.startsWith('bill-') ? (
+              {isSavingsMode && savingsEditing ? (
+                <button type="button" onClick={handleDeleteSavings} disabled={svSaving} className="w-11 h-11 rounded-full flex items-center justify-center text-rose-400 shrink-0" aria-label="Excluir registro">
+                  <Trash2 size={18} />
+                </button>
+              ) : editingTransaction && !editingTransaction.id.startsWith('bill-') ? (
                 <button
                   type="button"
                   onClick={() => { setTransactionToDelete(editingTransaction); setIsDeleteDialogOpen(true); }}
@@ -5726,20 +5805,20 @@ export default function App() {
               <div className="h-full flex flex-col">
                 <div className="flex gap-3 mb-8">
                   <button
-                    onClick={() => setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })})}
+                    onClick={() => { setIsSavingsMode(false); setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })}); }}
                     className={cn(
                       "flex-1 h-12 rounded-2xl font-medium transition-all flex items-center justify-center gap-2 text-sm",
-                      newTransaction.type === 'income' ? "bg-emerald-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
+                      !isSavingsMode && newTransaction.type === 'income' ? "bg-emerald-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
                     )}
                   >
                     <ArrowUpCircle size={18} strokeWidth={2.5} />
                     Receita
                   </button>
                   <button
-                    onClick={() => setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })})}
+                    onClick={() => { setIsSavingsMode(false); setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })}); }}
                     className={cn(
                       "flex-1 h-12 rounded-2xl font-medium transition-all flex items-center justify-center gap-2 text-sm",
-                      (newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') ? "bg-rose-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
+                      !isSavingsMode && (newTransaction.type === 'expense' || newTransaction.type === 'card_purchase') ? "bg-rose-400 text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:bg-slate-100 dark:hover:bg-[#46427F]/80"
                     )}
                   >
                     <ArrowDownCircle size={18} strokeWidth={2.5} />
@@ -5749,7 +5828,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={savingsFromRegistrar}
-                      className="h-12 w-12 shrink-0 rounded-2xl bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:text-primary flex items-center justify-center transition-all active:scale-95"
+                      aria-pressed={isSavingsMode}
+                      className={cn("h-12 w-12 shrink-0 rounded-2xl flex items-center justify-center transition-all active:scale-95", isSavingsMode ? "bg-primary text-white shadow-soft" : "bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:text-primary")}
                       aria-label="Registrar valor poupado"
                       title="Registrar valor poupado nesta data"
                     >
@@ -5802,7 +5882,25 @@ export default function App() {
               </div>
             )}
 
-            {registrarStep === 1 && (
+            {registrarStep === 1 && isSavingsMode && (
+              <div className="space-y-5 pt-4">
+                {savingsKindToggle}
+                <div className="space-y-2">
+                  <Label className={savingsLabel}>Data</Label>
+                  <DateField
+                    className="h-14 rounded-2xl bg-slate-50 dark:bg-[#3B3874] text-base px-5"
+                    value={(newTransaction.date as string) || ''}
+                    onChange={(v) => setNewTransaction({ ...newTransaction, date: v })}
+                  />
+                </div>
+                {savingsBankPicker}
+                {!savingsBankPicker && (
+                  <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] bg-slate-50 dark:bg-[#3B3874] rounded-2xl px-4 py-3">Para guardar em mais de um banco, rode o arquivo <strong className="font-medium">supabase/savings.sql</strong> no Supabase.</p>
+                )}
+                {savingsNoteField}
+              </div>
+            )}
+            {registrarStep === 1 && !isSavingsMode && (
               <div className="space-y-4 pt-4">
                 <div className="space-y-2">
                   <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Descrição</Label>
@@ -5885,7 +5983,7 @@ export default function App() {
               </div>
             )}
 
-            {registrarStep === 2 && (
+            {registrarStep === 2 && !isSavingsMode && (
               <div className="space-y-6 pt-4">
               {peopleSection}
 
@@ -5954,7 +6052,7 @@ export default function App() {
           </div>
 
           <div className="p-6 pt-2 shrink-0">
-            {registrarStep < 2 ? (
+            {registrarStep < (isSavingsMode ? 1 : 2) ? (
               <button
                 type="button"
                 onClick={() => setRegistrarStep(s => (s + 1) as 0 | 1 | 2)}
@@ -5964,8 +6062,12 @@ export default function App() {
                 Próximo
               </button>
             ) : (
-              <Button onClick={() => handleAddTransaction()} className="w-full h-14 rounded-full font-medium bg-primary text-white hover:bg-primary/90 active:scale-95 transition-all">
-                Salvar lançamento
+              <Button
+                onClick={() => (isSavingsMode ? handleSaveSavings() : handleAddTransaction())}
+                disabled={isSavingsMode && (svSaving || (savingsMode === 'legacy' && svKind === 'yield'))}
+                className="w-full h-14 rounded-full font-medium bg-primary text-white hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-40"
+              >
+                {isSavingsMode ? (svSaving ? 'Salvando…' : 'Salvar poupança') : 'Salvar lançamento'}
               </Button>
             )}
           </div>
@@ -6149,22 +6251,22 @@ export default function App() {
             <div className="shrink-0 px-8 pt-7 pb-5 flex items-end justify-between gap-8 border-b border-slate-200/70 dark:border-white/[0.15]">
               <div className="min-w-0">
                 <DialogHeader>
-                  <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">{editingTransaction ? 'Editar lançamento' : 'Novo lançamento'}</DialogTitle>
-                  <DialogDescription className="text-xs">Preencha o essencial à esquerda; repetição e pessoas ficam à direita.</DialogDescription>
+                  <DialogTitle className="text-3xl font-heading font-normal text-slate-800 dark:text-[#EDE9E3] tracking-tighter">{isSavingsMode ? (savingsEditing ? 'Editar poupança' : 'Poupança') : editingTransaction ? 'Editar lançamento' : 'Novo lançamento'}</DialogTitle>
+                  <DialogDescription className="text-xs">{isSavingsMode ? 'Quanto você guardou nesta data. Não entra em receitas nem em despesas.' : 'Preencha o essencial à esquerda; repetição e pessoas ficam à direita.'}</DialogDescription>
                 </DialogHeader>
                 <div className="flex items-center gap-3 mt-4">
                 <div className="flex bg-white dark:bg-[#312E68] rounded-[14px] p-1 w-fit shadow-sm">
                   <button
                     type="button"
-                    onClick={() => setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })})}
-                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type !== 'income' ? "bg-rose-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
+                    onClick={() => { setIsSavingsMode(false); setNewTransaction({...newTransaction, type: 'expense', ...(editingTransaction ? {} : { status: 'actual' as const })}); }}
+                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", !isSavingsMode && newTransaction.type !== 'income' ? "bg-rose-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
                   >
                     <ArrowDownCircle size={16} strokeWidth={2.5} /> Despesa
                   </button>
                   <button
                     type="button"
-                    onClick={() => setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })})}
-                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", newTransaction.type === 'income' ? "bg-emerald-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
+                    onClick={() => { setIsSavingsMode(false); setNewTransaction({...newTransaction, type: 'income', cardId: null, ...(editingTransaction ? {} : { status: 'planned' as const })}); }}
+                    className={cn("h-9 px-5 rounded-[10px] text-sm font-medium flex items-center gap-2 transition-colors", !isSavingsMode && newTransaction.type === 'income' ? "bg-emerald-400 text-white" : "text-slate-400 dark:text-[#B4B0D8]")}
                   >
                     <ArrowUpCircle size={16} strokeWidth={2.5} /> Receita
                   </button>
@@ -6172,7 +6274,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={savingsFromRegistrar}
-                      className="h-9 w-9 rounded-[10px] flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-primary/10 transition-colors"
+                      aria-pressed={isSavingsMode}
+                      className={cn("h-9 w-9 rounded-[10px] flex items-center justify-center transition-colors", isSavingsMode ? "bg-primary text-white" : "text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-primary/10")}
                       title="Registrar valor poupado nesta data"
                       aria-label="Registrar valor poupado"
                     >
@@ -6180,7 +6283,7 @@ export default function App() {
                     </button>
                   )}
                   </div>
-                  {!editingTransaction && (
+                  {!editingTransaction && !savingsEditing && (
                     <button
                       type="button"
                       onClick={() => { setIsRegistrarOpen(false); setIsBatchOpen(true); }}
@@ -6218,6 +6321,27 @@ export default function App() {
             </div>
 
             {/* Corpo em duas colunas; cada uma rola sozinha se precisar */}
+            {isSavingsMode ? (
+              <div className="flex-1 min-h-0 grid grid-cols-2">
+                <div className="min-h-0 overflow-y-auto px-8 py-6 space-y-5 border-r border-slate-200/70 dark:border-white/[0.15]">
+                  {savingsKindToggle}
+                  <div className="space-y-2">
+                    <Label className={savingsLabel}>Data</Label>
+                    <DateField
+                      className="h-12 rounded-[14px] bg-white dark:bg-[#312E68] text-sm px-5 shadow-sm"
+                      value={(newTransaction.date as string) || ''}
+                      onChange={(v) => setNewTransaction({ ...newTransaction, date: v })}
+                    />
+                  </div>
+                  {savingsNoteField}
+                </div>
+                <div className="min-h-0 overflow-y-auto px-8 py-6 space-y-5">
+                  {savingsBankPicker ?? (
+                    <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] bg-white dark:bg-[#312E68] rounded-2xl px-4 py-3 shadow-sm">Para guardar em mais de um banco, rode o arquivo <strong className="font-medium">supabase/savings.sql</strong> no Supabase.</p>
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="flex-1 min-h-0 grid grid-cols-2">
               <div className="min-h-0 overflow-y-auto px-8 py-6 space-y-5 border-r border-slate-200/70 dark:border-white/[0.15]">
                 <div className="space-y-2">
@@ -6316,8 +6440,24 @@ export default function App() {
                 })()}
               </div>
             </div>
+            )}
 
             {/* Rodapé fixo */}
+            {isSavingsMode ? (
+              <div className="shrink-0 px-8 py-4 border-t border-slate-200/70 dark:border-white/[0.15] flex items-center justify-between gap-3">
+                {savingsEditing ? (
+                  <button type="button" onClick={handleDeleteSavings} disabled={svSaving} className="h-11 px-4 rounded-full text-sm font-medium text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2 transition-colors">
+                    <Trash2 size={16} /> Excluir
+                  </button>
+                ) : <span />}
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setIsRegistrarOpen(false)} className="h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#D8D5F2] hover:bg-slate-100 dark:hover:bg-[#3B3874] transition-colors">Cancelar</button>
+                  <Button onClick={handleSaveSavings} disabled={svSaving || parseCurrency(amountInput) === 0 || (savingsMode === 'legacy' && svKind === 'yield')} className="h-11 px-8 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 active:scale-95 transition-all disabled:opacity-40">
+                    {svSaving ? 'Salvando…' : 'Salvar poupança'}
+                  </Button>
+                </div>
+              </div>
+            ) : (
             <div className="shrink-0 px-8 py-4 border-t border-slate-200/70 dark:border-white/[0.15] flex items-center justify-between gap-3">
               {editingTransaction && !editingTransaction.id.startsWith('bill-') ? (
                 <button
@@ -6367,6 +6507,7 @@ export default function App() {
                 </Button>
               </div>
             </div>
+            )}
           </DialogContent>
         </Dialog>
       </div>
@@ -6680,87 +6821,6 @@ export default function App() {
                 )}
                 <button type="button" onClick={() => setIsBankOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
                 <Button onClick={handleSaveBank} disabled={bankSaving || !bankName.trim()} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">{bankSaving ? 'Salvando…' : 'Salvar'}</Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* Poupança: valor guardado (ou retirado) numa data */}
-        <Dialog open={isSavingsOpen} onOpenChange={setIsSavingsOpen}>
-          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[1.75rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
-            <div className="p-6 space-y-5">
-              <DialogHeader>
-                <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] flex items-center gap-2.5">
-                  <span className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={19} /></span>
-                  {savingsEditing ? 'Editar poupança' : 'Poupança'}
-                </DialogTitle>
-                <DialogDescription className="text-xs leading-relaxed">Quanto você guardou nesta data. Isso não entra em receitas nem em despesas.</DialogDescription>
-              </DialogHeader>
-              <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full">
-                {([['deposit', 'Guardei'], ['withdraw', 'Retirei'], ['yield', 'Rendimento']] as const).map(([k, l]) => (
-                  <button key={k} type="button" onClick={() => setSvKind(k)} aria-pressed={svKind === k} className={cn("flex-1 h-10 rounded-full text-sm font-medium transition-all", svKind === k ? (k === 'deposit' ? "bg-emerald-400 text-white shadow-sm" : k === 'yield' ? "bg-amber-400 text-white shadow-sm" : "bg-rose-400 text-white shadow-sm") : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
-                ))}
-              </div>
-              {svKind === 'yield' && (
-                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] -mt-2 ml-1 leading-relaxed">
-                  {savingsMode === 'legacy' ? 'Para ativar o rendimento, rode o arquivo supabase/savings.sql no Supabase.' : 'Juros que o dinheiro guardado rendeu. Soma ao total, mas não conta como valor guardado por você.'}
-                </p>
-              )}
-              {savingsMode === 'table' && banksReady && (
-                <div className="space-y-1">
-                  <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Banco</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {savingsBanks.map(b => (
-                      <button key={b.id} type="button" onClick={() => setSvBank(b.id)} aria-pressed={svBank === b.id} className={cn("h-9 px-3.5 rounded-full text-xs font-medium flex items-center gap-2 border-2 transition-colors", svBank === b.id ? "bg-white dark:bg-[#312E68] border-primary text-primary" : "bg-white dark:bg-[#312E68] border-transparent text-slate-500 dark:text-[#B4B0D8]")}>
-                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: b.color }} />{b.name}
-                      </button>
-                    ))}
-                    {savingsBanks.length > 0 && (
-                      <button type="button" onClick={() => setSvBank('')} aria-pressed={svBank === ''} className={cn("h-9 px-3.5 rounded-full text-xs font-medium border-2 transition-colors", svBank === '' ? "bg-white dark:bg-[#312E68] border-primary text-primary" : "bg-white dark:bg-[#312E68] border-transparent text-slate-400 dark:text-[#B4B0D8]")}>Sem banco</button>
-                    )}
-                    <button type="button" onClick={() => openBank(undefined, true)} className="h-9 px-3 rounded-full text-xs font-medium text-primary hover:bg-primary/10 flex items-center gap-1"><Plus size={13} strokeWidth={3} /> Novo banco</button>
-                  </div>
-                </div>
-              )}
-              <div className="space-y-1">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Valor</Label>
-                <div className="relative">
-                  <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">R$</span>
-                  <Input
-                    autoFocus
-                    inputMode="numeric"
-                    placeholder="0,00"
-                    className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-medium text-lg pl-12 pr-5 shadow-sm tabular-nums"
-                    value={svAmount}
-                    onChange={(e) => setSvAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleSaveSavings(); }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Data</Label>
-                <DateField value={svDate} onChange={setSvDate} className="h-12 rounded-2xl bg-white dark:bg-[#312E68] shadow-sm" />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Observação (opcional)</Label>
-                <Input
-                  placeholder={svKind === 'yield' ? 'Ex: Rendimento do CDB' : 'Ex: Reserva de emergência'}
-                  className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
-                  value={svNote}
-                  onChange={(e) => setSvNote(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSaveSavings(); }}
-                />
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                {savingsEditing && (
-                  <button type="button" onClick={handleDeleteSavings} disabled={svSaving} className="w-11 h-11 rounded-full text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center shrink-0" aria-label="Excluir registro" title="Excluir registro">
-                    <Trash2 size={18} />
-                  </button>
-                )}
-                <button type="button" onClick={() => setIsSavingsOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
-                <Button onClick={handleSaveSavings} disabled={svSaving || !parseCurrency(svAmount) || (savingsMode === 'legacy' && svKind === 'yield')} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
-                  {svSaving ? 'Salvando…' : 'Salvar'}
-                </Button>
               </div>
             </div>
           </DialogContent>
@@ -7811,6 +7871,20 @@ export default function App() {
                   </div>
                 )}
                     </div>
+                  </CardContent>
+                </ShadcnCard>
+
+                {/* Para onde foi o dinheiro: Sankey das despesas (só no computador) */}
+                <ShadcnCard className="hidden lg:block border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
+                  <CardContent className="px-5 py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-1">
+                      <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Para onde foi o dinheiro</h3>
+                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                        Despesas de {format(currentDate, 'MMMM', { locale: ptBR })}: categoria → conta ou cartão
+                        {homeIncome > 0 && homeExpense > 0 && <> · {homeIncome >= homeExpense ? `sobrou ${Math.round(((homeIncome - homeExpense) / homeIncome) * 100)}% da receita` : 'gastou mais do que recebeu'}</>}
+                      </p>
+                    </div>
+                    <ExpenseSankey flows={sankeyFlows} categoryColor={sankeyCategoryColor} methodColor={sankeyMethodColor} />
                   </CardContent>
                 </ShadcnCard>
               </div>
