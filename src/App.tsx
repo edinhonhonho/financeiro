@@ -60,7 +60,8 @@ import {
   Undo2,
   Filter,
   ListChecks,
-  Hourglass
+  Hourglass,
+  PiggyBank
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'motion/react';
 import {
@@ -74,6 +75,7 @@ import { ImageCropper } from './ImageCropper';
 import { useDragScroll } from './useDragScroll';
 import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
+import { SavingsView, type SavingsEntry } from './SavingsView';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
 import * as offline from './offline';
@@ -268,6 +270,20 @@ const parseCurrency = (value: string) => {
  * Estorno no cartão: um lançamento de cartão com a categoria reservada "Estorno".
  * Ele cai na fatura pela data, como uma compra, mas o valor é ABATIDO da fatura.
  */
+/**
+ * Poupança: guardada na mesma tabela de lançamentos, com a categoria reservada abaixo
+ * (depósito = receita, retirada = despesa, sempre "paga"). Ao carregar, esses registros
+ * saem da lista de lançamentos, então não entram em receitas, despesas nem saldos.
+ */
+const SAVINGS_CATEGORY = '__poupanca';
+const isSavingsRow = (t: Pick<Transaction, 'category'>) => t.category === SAVINGS_CATEGORY;
+const toSavingsEntry = (t: Transaction): SavingsEntry => ({
+  id: t.id,
+  kind: t.type === 'expense' ? 'withdraw' : 'deposit',
+  amount: t.amount,
+  date: t.date,
+  note: t.description === 'Poupança' || t.description === 'Retirada da poupança' ? '' : t.description
+});
 const TEMP_PREFIX = 'temp:';
 const REFUND_CATEGORY = 'Estorno';
 const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === 'card_purchase' && t.category === REFUND_CATEGORY;
@@ -848,6 +864,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Alt 2', 'Movimentações'],
   ['Alt 3', 'Cartões'],
   ['Alt 4', 'Pessoas'],
+  ['Alt 5', 'Poupança'],
   ['Ctrl D', 'Adicionar despesa'],
   ['Ctrl L', 'Lançar em lote'],
   ['Ctrl K  ou  /', 'Buscar'],
@@ -933,6 +950,8 @@ export default function App() {
   };
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [savingsRows, setSavingsRows] = useState<Transaction[]>([]);
+  const savingsEntries = useMemo(() => savingsRows.map(toSavingsEntry), [savingsRows]);
   const [cards, setCards] = useState<Card[]>([]);
   const [dbPeople, setPeople] = useState<Person[]>([]);
   // Pessoa temporária: só o nome, guardado dentro dos próprios lançamentos (id "temp:Nome").
@@ -951,7 +970,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('financeiro:activeTab');
-      return saved && ['visao-geral', 'despesas', 'receitas', 'cartoes', 'pessoas'].includes(saved) ? saved : 'visao-geral';
+      return saved && ['visao-geral', 'despesas', 'receitas', 'cartoes', 'pessoas', 'poupanca'].includes(saved) ? saved : 'visao-geral';
     } catch { return 'visao-geral'; }
   });
   useEffect(() => { try { localStorage.setItem('financeiro:activeTab', activeTab); } catch { /* ignore */ } }, [activeTab]);
@@ -1016,7 +1035,7 @@ export default function App() {
       }
       // Alt+1…4 abre cada aba do menu (Resumo, Movimentações, Cartões, Pessoas).
       if (e.altKey && !mod && !e.shiftKey) {
-        const tab = ({ Digit1: 'visao-geral', Digit2: 'despesas', Digit3: 'cartoes', Digit4: 'pessoas' } as Record<string, string>)[e.code];
+        const tab = ({ Digit1: 'visao-geral', Digit2: 'despesas', Digit3: 'cartoes', Digit4: 'pessoas', Digit5: 'poupanca' } as Record<string, string>)[e.code];
         if (tab) {
           e.preventDefault();
           setActiveTab(tab as typeof activeTab);
@@ -1450,10 +1469,11 @@ export default function App() {
       if (seq !== loadSeqRef.current) return;
       const all = [...data, ...mirrors];
       offline.saveCache(user.id, 'transactions', all);
-      setTransactions(withQueuedRows(user.id, all));
+      setTransactions(withQueuedRows(user.id, all.filter(t => !isSavingsRow(t))));
+      setSavingsRows(all.filter(isSavingsRow));
     } catch (err) {
       const cached = offline.readCache<Transaction[]>(user.id, 'transactions');
-      if (offline.isNetworkError(err)) { setTransactions(withQueuedRows(user.id, cached ?? [])); return; }
+      if (offline.isNetworkError(err)) { setTransactions(withQueuedRows(user.id, (cached ?? []).filter(t => !isSavingsRow(t)))); setSavingsRows((cached ?? []).filter(isSavingsRow)); return; }
       handleSupabaseError(err, OperationType.LIST, 'transactions');
     }
   }, [user]);
@@ -1759,6 +1779,7 @@ export default function App() {
   React.useEffect(() => {
     if (!user) {
       setTransactions([]);
+      setSavingsRows([]);
       setNotifications([]);
       setCards([]);
       setPeople([]);
@@ -1771,7 +1792,10 @@ export default function App() {
     const cachedProfile = offline.readCache<UserProfile>(user.id, 'profile');
     if (cachedProfile) setUserProfile(prev => prev ?? cachedProfile);
     const cachedTx = offline.readCache<Transaction[]>(user.id, 'transactions');
-    if (cachedTx) setTransactions(prev => prev.length ? prev : withQueuedRows(user.id, cachedTx));
+    if (cachedTx) {
+      setTransactions(prev => prev.length ? prev : withQueuedRows(user.id, cachedTx.filter(t => !isSavingsRow(t))));
+      setSavingsRows(prev => prev.length ? prev : cachedTx.filter(isSavingsRow));
+    }
     const cachedCards = offline.readCache<Card[]>(user.id, 'cards');
     if (cachedCards) setCards(prev => prev.length ? prev : cachedCards);
     const cachedPeople = offline.readCache<Person[]>(user.id, 'people');
@@ -2838,6 +2862,92 @@ export default function App() {
   }, [transactions, people, cards, currentDate, onlyCompleted]);
 
   const exportList = computeExportList();
+
+  // Poupança: registrar quanto foi guardado (ou retirado) numa data.
+  const [isSavingsOpen, setIsSavingsOpen] = useState(false);
+  const [savingsEditing, setSavingsEditing] = useState<SavingsEntry | null>(null);
+  const [svKind, setSvKind] = useState<'deposit' | 'withdraw'>('deposit');
+  const [svAmount, setSvAmount] = useState('');
+  const [svDate, setSvDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [svNote, setSvNote] = useState('');
+  const [svSaving, setSvSaving] = useState(false);
+  const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string }) => {
+    const e = opts?.entry ?? null;
+    setSavingsEditing(e);
+    setSvKind(e?.kind ?? 'deposit');
+    setSvAmount(e ? maskCurrency(String(Math.round(e.amount * 100))) : opts?.amount ? maskCurrency(String(Math.round(opts.amount * 100))) : '');
+    setSvDate(e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd'));
+    setSvNote(e?.note ?? '');
+    setIsSavingsOpen(true);
+  };
+  const handleSaveSavings = async () => {
+    if (!user || svSaving) return;
+    const amount = parseCurrency(svAmount);
+    if (!amount || amount <= 0) { showAlert('Valor necessário', 'Informe quanto foi guardado.'); return; }
+    if (!svDate) { showAlert('Data necessária', 'Informe a data.'); return; }
+    if (!requireOnline('Registrar poupança')) return;
+    setSvSaving(true);
+    try {
+      const description = svNote.trim() || (svKind === 'deposit' ? 'Poupança' : 'Retirada da poupança');
+      const type: TransactionType = svKind === 'deposit' ? 'income' : 'expense';
+      if (savingsEditing) {
+        await api.updateTransaction(savingsEditing.id, { type, description, amount, date: svDate, actualDate: svDate });
+        setSavingsRows(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, type, description, amount, date: svDate, actualDate: svDate } : r));
+      } else {
+        const row = {
+          id: api.newTransactionId(),
+          userId: user.id,
+          type,
+          description,
+          amount,
+          date: svDate,
+          category: SAVINGS_CATEGORY,
+          recurrence: 'none' as RecurrenceType,
+          recurrenceEndDate: null,
+          installments: null,
+          status: 'actual' as const,
+          cardId: null,
+          payerPayee: 'poupanca',
+          assignments: [],
+          linkedToCard: false,
+          linkedTransactionId: null,
+          seriesId: null,
+          actualDate: svDate,
+          owedByPerson: null
+        } as Transaction & { userId: string };
+        await api.insertTransactions([row]);
+        setSavingsRows(prev => (prev.some(r => r.id === row.id) ? prev : [...prev, row]));
+      }
+      setIsSavingsOpen(false);
+      void loadTransactions();
+    } catch (err) {
+      showAlert('Não foi possível salvar a poupança', extractErrorMessage(err));
+    } finally {
+      setSvSaving(false);
+    }
+  };
+  const handleDeleteSavings = async () => {
+    if (!savingsEditing || svSaving) return;
+    if (!requireOnline('Excluir um registro da poupança')) return;
+    setSvSaving(true);
+    try {
+      await api.deleteTransactions([savingsEditing.id]);
+      setSavingsRows(prev => prev.filter(r => r.id !== savingsEditing.id));
+      setIsSavingsOpen(false);
+      void loadTransactions();
+    } catch (err) {
+      showAlert('Não foi possível excluir', extractErrorMessage(err));
+    } finally {
+      setSvSaving(false);
+    }
+  };
+  /** Do "Novo lançamento": leva o valor e a data já digitados para o registro de poupança. */
+  const savingsFromRegistrar = () => {
+    const amount = parseCurrency(amountInput) || 0;
+    const date = (newTransaction.date as string) || format(new Date(), 'yyyy-MM-dd');
+    setIsRegistrarOpen(false);
+    openSavings({ amount, date });
+  };
 
   const handleSaveRefund = async () => {
     const card = cards.find(c => c.id === selectedCard) || cards[0];
@@ -4050,7 +4160,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const anyOverlayOpen = isRegistrarOpen || !!confirmingTransaction || isProfileOpen || isCategoriasOpen ||
     isPessoasOpen || isNotificationsOpen || !!sharedTxDetail || showPersonForm || showCardForm ||
-    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
+    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isSavingsOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
   const navRef = useRef({ fromPop: false, ignorePops: 0, overlayPushed: false, closedByPop: false, mounted: false });
   const backStateRef = useRef({ activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen });
   backStateRef.current = { activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen };
@@ -5508,6 +5618,17 @@ export default function App() {
                     <ArrowDownCircle size={18} strokeWidth={2.5} />
                     Despesa
                   </button>
+                  {!editingTransaction && (
+                    <button
+                      type="button"
+                      onClick={savingsFromRegistrar}
+                      className="h-12 w-12 shrink-0 rounded-2xl bg-slate-50 dark:bg-[#3B3874] text-slate-400 dark:text-[#B4B0D8] hover:text-primary flex items-center justify-center transition-all active:scale-95"
+                      aria-label="Registrar valor poupado"
+                      title="Registrar valor poupado nesta data"
+                    >
+                      <PiggyBank size={20} strokeWidth={2.25} />
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex-1 flex flex-col items-center justify-center gap-10">
@@ -5920,6 +6041,17 @@ export default function App() {
                   >
                     <ArrowUpCircle size={16} strokeWidth={2.5} /> Receita
                   </button>
+                  {!editingTransaction && (
+                    <button
+                      type="button"
+                      onClick={savingsFromRegistrar}
+                      className="h-9 w-9 rounded-[10px] flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-primary/10 transition-colors"
+                      title="Registrar valor poupado nesta data"
+                      aria-label="Registrar valor poupado"
+                    >
+                      <PiggyBank size={17} strokeWidth={2.25} />
+                    </button>
+                  )}
                   </div>
                   {!editingTransaction && (
                     <button
@@ -6140,6 +6272,11 @@ export default function App() {
           active={activeTab === 'pessoas'}
           onClick={() => setActiveTab('pessoas')}
           icon={<Users />}
+        />
+        <MobileNavItem
+          active={activeTab === 'poupanca'}
+          onClick={() => setActiveTab('poupanca')}
+          icon={<PiggyBank />}
         />
 
         <Dialog open={isNotificationsOpen && !isDesktopView} onOpenChange={setIsNotificationsOpen}>
@@ -6390,6 +6527,66 @@ export default function App() {
                 <button onClick={() => setIsBulkDeleteOpen(false)} disabled={isBulkDeleting} className="w-full h-12 rounded-full font-normal text-slate-400 dark:text-[#B4B0D8] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50">
                   Voltar
                 </button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Poupança: valor guardado (ou retirado) numa data */}
+        <Dialog open={isSavingsOpen} onOpenChange={setIsSavingsOpen}>
+          <DialogContent className="max-w-none sm:max-w-md rounded-t-[2.5rem] rounded-b-none md:rounded-[1.75rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
+            <div className="p-6 space-y-5">
+              <DialogHeader>
+                <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3] flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={19} /></span>
+                  {savingsEditing ? 'Editar poupança' : 'Poupança'}
+                </DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">Quanto você guardou nesta data. Isso não entra em receitas nem em despesas.</DialogDescription>
+              </DialogHeader>
+              <div className="flex bg-slate-100 dark:bg-[#46427F] p-1 rounded-full">
+                {([['deposit', 'Guardei'], ['withdraw', 'Retirei']] as const).map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setSvKind(k)} aria-pressed={svKind === k} className={cn("flex-1 h-10 rounded-full text-sm font-medium transition-all", svKind === k ? (k === 'deposit' ? "bg-emerald-400 text-white shadow-sm" : "bg-rose-400 text-white shadow-sm") : "text-slate-400 dark:text-[#B4B0D8]")}>{l}</button>
+                ))}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Valor</Label>
+                <div className="relative">
+                  <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">R$</span>
+                  <Input
+                    autoFocus
+                    inputMode="numeric"
+                    placeholder="0,00"
+                    className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-medium text-lg pl-12 pr-5 shadow-sm tabular-nums"
+                    value={svAmount}
+                    onChange={(e) => setSvAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSaveSavings(); }}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Data</Label>
+                <DateField value={svDate} onChange={setSvDate} className="h-12 rounded-2xl bg-white dark:bg-[#312E68] shadow-sm" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Observação (opcional)</Label>
+                <Input
+                  placeholder="Ex: Reserva de emergência"
+                  className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm"
+                  value={svNote}
+                  onChange={(e) => setSvNote(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleSaveSavings(); }}
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                {savingsEditing && (
+                  <button type="button" onClick={handleDeleteSavings} disabled={svSaving} className="w-11 h-11 rounded-full text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center shrink-0" aria-label="Excluir registro" title="Excluir registro">
+                    <Trash2 size={18} />
+                  </button>
+                )}
+                <button type="button" onClick={() => setIsSavingsOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
+                <Button onClick={handleSaveSavings} disabled={svSaving || !parseCurrency(svAmount)} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">
+                  {svSaving ? 'Salvando…' : 'Salvar'}
+                </Button>
               </div>
             </div>
           </DialogContent>
@@ -6942,6 +7139,14 @@ export default function App() {
             icon={<Users size={19} />}
             label="Pessoas"
             shortcut="Alt 4"
+          />
+          <NavItem
+            collapsed={sidebarCollapsed}
+            active={activeTab === 'poupanca'}
+            onClick={() => setActiveTab('poupanca')}
+            icon={<PiggyBank size={19} />}
+            label="Poupança"
+            shortcut="Alt 5"
           />
         </nav>
 
@@ -8537,6 +8742,30 @@ export default function App() {
                 </div>
               ))}
               </div>
+            </motion.div>
+          )}
+
+          {activeTab === 'poupanca' && (
+            <motion.div
+              key="poupanca"
+              initial={{ opacity: 0, x: 6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12, ease: 'easeOut' }}
+              className="space-y-6 pb-32 lg:pb-14"
+            >
+              {floatingMonthPicker}
+              <div className="space-y-5">
+                {mobileTopHeader}
+                <h1 className="text-4xl lg:text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Poupança</h1>
+              </div>
+              <SavingsView
+                entries={savingsEntries}
+                month={currentDate}
+                onMonthChange={setCurrentDate}
+                onNew={() => openSavings()}
+                onEdit={(e) => openSavings({ entry: e })}
+              />
             </motion.div>
           )}
 
