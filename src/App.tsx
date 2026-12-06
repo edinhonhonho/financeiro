@@ -7087,6 +7087,10 @@ export default function App() {
                 </div>
               );
               const nothingSelected = included([...toReceive, ...toPay, ...toSignal]).length === 0;
+              // Acerto do mês só com o que está marcado: o que você recebe menos o que você paga.
+              const receiveTotal = sum(included(toReceive));
+              const payTotal = sum(included(toPay)) + sum(included(toSignal));
+              const net = Math.round((receiveTotal - payTotal) * 100) / 100;
               return (
                 <>
                   <div className="p-6 pb-3 pr-14 shrink-0">
@@ -7096,6 +7100,19 @@ export default function App() {
                         Tudo o que está pendente entre vocês neste mês será marcado como resolvido, com a data de hoje. O saldo de {format(month, 'MMMM', { locale: ptBR })} fica zerado.
                       </DialogDescription>
                     </DialogHeader>
+                  </div>
+                  <div className="shrink-0 px-6 pb-3">
+                    <div className={cn("rounded-2xl px-4 py-3 flex items-center justify-between gap-3", nothingSelected || net === 0 ? "bg-slate-100 dark:bg-[#3B3874]" : net > 0 ? "bg-emerald-50 dark:bg-emerald-500/10" : "bg-rose-50 dark:bg-rose-500/10")} aria-live="polite">
+                      <div className="min-w-0">
+                        <p className={cn("text-xs font-medium", nothingSelected || net === 0 ? "text-slate-500 dark:text-[#C0BCE2]" : net > 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-600 dark:text-rose-300")}>
+                          {nothingSelected ? 'Nada marcado' : net > 0 ? `Você recebe de ${firstName}` : net < 0 ? `Você paga a ${firstName}` : `Você e ${firstName} ficam quites`}
+                        </p>
+                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
+                          {receiveTotal > 0 && `Receber ${brl(receiveTotal)}`}{receiveTotal > 0 && payTotal > 0 && ' · '}{payTotal > 0 && `Pagar ${brl(payTotal)}`}
+                        </p>
+                      </div>
+                      <p className={cn("text-2xl font-heading font-medium tracking-tighter tabular-nums shrink-0", nothingSelected || net === 0 ? "text-slate-500 dark:text-[#C0BCE2]" : net > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>{brl(Math.abs(net))}</p>
+                    </div>
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-4 space-y-5">
                     {group(`Marcar como recebido`, `O que ${firstName} te devia`, toReceive, "text-emerald-600 dark:text-emerald-400")}
