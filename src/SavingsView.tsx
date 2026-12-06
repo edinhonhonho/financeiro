@@ -336,7 +336,7 @@ export function SavingsSummaryCard({
   const bankRows = banks.map(b => ({ b, v: info.byBank.get(b.id) ?? 0 })).filter(r => r.v !== 0).sort((a, b) => b.v - a.v).slice(0, 3);
 
   return (
-    <div className="bg-card rounded-[1.5rem] shadow-soft p-5">
+    <div className="bg-card rounded-[1.5rem] shadow-soft p-5 h-full">
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight flex items-center gap-2">
           <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={13} /></span>

@@ -75,7 +75,7 @@ import { ImageCropper } from './ImageCropper';
 import { useDragScroll } from './useDragScroll';
 import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
-import { ExpenseSankey, groupCategories, type ExpenseFlow } from './ExpenseSankey';
+import { ExpenseSankey, groupCategories, type ExpenseFlow, type IncomeSource } from './ExpenseSankey';
 import { SavingsView, SavingsSummaryCard, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
@@ -2967,10 +2967,23 @@ export default function App() {
     });
     return [...map.entries()].map(([category, value]) => ({ category, value }));
   }, [transactions, currentDate, cards, onlyCompleted]);
+  // Fontes da receita do mês (por categoria; os reembolsos de pessoas aparecem como "Reembolsos").
+  const sankeyIncomeSources = useMemo<IncomeSource[]>(() => {
+    const targetMonth = format(currentDate, 'yyyy-MM');
+    const map = new Map<string, number>();
+    transactions.forEach(t => {
+      if (t.type !== 'income' || isBillPaymentRow(t)) return;
+      if (format(getTransactionEffectiveMonth(t), 'yyyy-MM') !== targetMonth) return;
+      if (onlyCompleted && effectiveStatus(t) !== 'actual') return;
+      const name = t.category === 'Associado' || t.linkedToCard ? 'Reembolsos' : (t.category && t.category.trim() ? t.category : 'Outras receitas');
+      map.set(name, (map.get(name) ?? 0) + t.amount);
+    });
+    return [...map.entries()].map(([name, value]) => ({ name, value, color: name === 'Reembolsos' ? '#14B8A6' : (categories.find(c => c.name === name)?.color || '#1EBE8C') }));
+  }, [transactions, currentDate, categories, onlyCompleted]);
   const sankeyCategoryColor = React.useCallback((name: string) => categories.find(c => c.name === name)?.color || '#8A7FF5', [categories]);
   // A receita do diagrama é ajustada para a Sobra bater com o balanço: Sobra = balanço do mês − poupado.
   // (O balanço desconta o que se anula com pessoas; as categorias aqui são os valores cheios.)
-  const sankeyExpenseSum = sankeyFlows.reduce((a, f) => a + f.value, 0);
+  const sankeyExpenseSum = sankeyFlows.reduce((a, f) => a + Math.max(0, f.value), 0);
   const sankeyIncome = Math.max(0, homeIncome + (sankeyExpenseSum - homeExpense));
   // Poupado no mês = guardado − retirado (rendimento é ganho do dinheiro, não sai da receita).
   const sankeySaved = useMemo(() => {
@@ -7690,7 +7703,7 @@ export default function App() {
                   );
                   const visiblePeople = sortPeopleByBalance(people.filter(p => p.visible !== false && isPersonShownIn(p, currentDate)), currentDate);
                   return (
-                    <div className="space-y-8 lg:space-y-6 lg:col-span-4 lg:order-5">
+                    <div className="space-y-8 lg:space-y-0 lg:gap-6 lg:flex lg:flex-col lg:self-stretch lg:col-span-4 lg:order-5">
                       <div className="lg:bg-card lg:rounded-[1.5rem] lg:shadow-soft lg:p-5">
                         <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-3">Pessoas</p>
                         <div className="flex items-start gap-3 overflow-x-auto scrollbar-hide pb-1 lg:flex-wrap lg:overflow-visible lg:gap-x-4 lg:gap-y-5">
@@ -7766,7 +7779,7 @@ export default function App() {
                         const money = (v: number) => `${v < 0 ? '-' : ''}R$ ${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                         return (
                           <>
-                          <div className="hidden lg:block"><SavingsSummaryCard entries={savingsEntries} banks={savingsBanks} month={currentDate} onOpen={() => setActiveTab('poupanca')} /></div>
+                          <div className="hidden lg:block lg:flex-1"><SavingsSummaryCard entries={savingsEntries} banks={savingsBanks} month={currentDate} onOpen={() => setActiveTab('poupanca')} /></div>
                           <div className="lg:hidden">
                             <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight mb-3">Poupança</p>
                             <button
@@ -7819,7 +7832,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-6 lg:col-span-8 lg:order-4">
+              <div className="grid grid-cols-1 gap-6 lg:flex lg:flex-col lg:self-stretch lg:col-span-8 lg:order-4">
                 <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
                   <CardContent className="px-5 py-4">
                     {(() => {
@@ -7881,7 +7894,7 @@ export default function App() {
                   </CardContent>
                 </ShadcnCard>
 
-                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
+                <ShadcnCard className="border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0 lg:flex-1">
                   <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-start">
                     <div>
                     <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] mb-3">Principais categorias de despesas</h3>
@@ -7912,10 +7925,10 @@ export default function App() {
                               <span key={g.name} title={`${g.name}: ${pct(g.value)}%`} style={{ width: `${(g.value / total) * 100}%`, backgroundColor: g.color }} />
                             ))}
                           </div>
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 lg:space-y-1">
                             {groups.map(g => (
                               <div key={g.name} className="flex items-center gap-3" title={`${g.name}: ${brl(g.value)} (${pct(g.value)}%)`}>
-                                <div className="relative flex-1 min-w-0 h-9 rounded-xl bg-slate-50 dark:bg-[#3B3874] overflow-hidden">
+                                <div className="relative flex-1 min-w-0 h-9 lg:h-7 rounded-xl bg-slate-50 dark:bg-[#3B3874] overflow-hidden">
                                   <div
                                     className="absolute inset-y-0 left-0 rounded-xl"
                                     style={{ width: `${Math.max(6, (g.value / max) * 100)}%`, backgroundColor: `${g.color}40` }}
@@ -7981,19 +7994,26 @@ export default function App() {
                   </CardContent>
                 </ShadcnCard>
 
-                {/* Para onde foi o dinheiro: Sankey das despesas (só no computador) */}
-                <ShadcnCard className="hidden lg:block border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
-                  <CardContent className="px-5 py-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-1">
-                      <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Para onde foi o dinheiro</h3>
-                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
-                        Balanço {brlFmt(homeBalance)}{sankeySaved !== 0 && <> − poupado {brlFmt(sankeySaved)}</>} = sobra {brlFmt(homeBalance - sankeySaved)}
-                      </p>
-                    </div>
-                    <ExpenseSankey income={sankeyIncome} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
-                  </CardContent>
-                </ShadcnCard>
               </div>
+
+              {/* Para onde foi o dinheiro: Sankey, na largura toda (só no computador) */}
+              <ShadcnCard className="hidden lg:block lg:col-span-12 lg:order-6 border-none shadow-soft rounded-[1.5rem] bg-white dark:bg-[#312E68] py-0 gap-0">
+                <CardContent className="px-6 py-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-2">
+                    <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Para onde foi o dinheiro</h3>
+                    <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                      Receitas {brlFmt(homeIncome)} − despesas {brlFmt(homeExpense)} = balanço {brlFmt(homeBalance)}
+                      {sankeySaved !== 0 && <> · poupado {brlFmt(sankeySaved)} · <strong className="font-medium text-slate-500 dark:text-[#D8D5F2]">sobra {brlFmt(homeBalance - sankeySaved)}</strong></>}
+                    </p>
+                  </div>
+                  <ExpenseSankey income={sankeyIncome} incomeSources={sankeyIncomeSources} saved={sankeySaved} flows={sankeyFlows} categoryColor={sankeyCategoryColor} />
+                  {Math.abs(sankeyIncome - homeIncome) > 0.01 && (
+                    <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">
+                      As receitas do diagrama ({brlFmt(sankeyIncome)}) incluem {brlFmt(sankeyIncome - homeIncome)} que se anulam com pessoas (reembolsos de despesas que você pagou); por isso aparecem acima do card "Receita" do topo. A sobra continua sendo o balanço menos o poupado.
+                    </p>
+                  )}
+                </CardContent>
+              </ShadcnCard>
 
             </motion.div>
           )}

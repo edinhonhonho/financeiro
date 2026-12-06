@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 
 export type ExpenseFlow = { category: string; value: number };
+/** Uma fonte de receita do mês (ex.: Salário, Reembolsos). */
+export type IncomeSource = { name: string; value: number; color?: string };
 
 const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** Quantas categorias aparecem antes de juntar o resto em "Outras" (vale no diagrama e no card de categorias). */
@@ -25,17 +27,20 @@ export function groupCategories(items: Array<{ name: string; value: number }>, m
 type NodeData = { name: string; color: string; real: number; always?: boolean };
 
 /**
- * Sankey do mês: à esquerda, de onde veio o dinheiro (receitas); à direita, para onde foi:
- * cada categoria de despesa, o que sobrou e — sempre por último — o que foi poupado.
+ * Sankey do mês em três colunas: de onde veio o dinheiro (fontes de receita) → entradas do mês →
+ * para onde foi (cada categoria de despesa, a sobra e — sempre por último — o que foi poupado).
  * A largura de cada faixa é proporcional ao valor.
  */
 export function ExpenseSankey({
   income,
+  incomeSources,
   saved,
   flows,
   categoryColor
 }: {
   income: number;
+  /** Fontes da receita; a soma é ajustada para bater com `income`. */
+  incomeSources: IncomeSource[];
   /** Guardado − retirado no mês (negativo = retirou mais do que guardou). */
   saved: number;
   flows: ExpenseFlow[];
@@ -53,8 +58,14 @@ export function ExpenseSankey({
     const leftover = Math.max(0, available - outflow);
 
     const sources: NodeData[] = [];
-    if (income > 0) sources.push({ name: 'Receitas', color: '#1EBE8C', real: income });
-    if (withdrawn > 0) sources.push({ name: 'Retirada da poupança', color: '#FBBF24', real: withdrawn });
+    const incomeSum = incomeSources.reduce((x, i) => x + Math.max(0, i.value), 0);
+    if (income > 0.004) {
+      if (incomeSum > 0.004) {
+        const k = income / incomeSum;
+        incomeSources.filter(i => i.value > 0.004).sort((x, y) => y.value - x.value).forEach(i => sources.push({ name: i.name, color: i.color || '#1EBE8C', real: i.value * k }));
+      } else sources.push({ name: 'Receitas', color: '#1EBE8C', real: income });
+    }
+    if (withdrawn > 0.004) sources.push({ name: 'Retirada da poupança', color: '#FBBF24', real: withdrawn });
     if (deficit > 0.004) sources.push({ name: 'Além da receita', color: '#F5493A', real: deficit });
 
     if (leftover > 0.004) targets.push({ name: 'Sobra', color: '#94A3B8', real: leftover });
@@ -64,22 +75,26 @@ export function ExpenseSankey({
     const totalFlow = sources.reduce((a, s) => a + s.real, 0);
     if (totalFlow <= 0.004 || sources.length === 0) return null;
 
-    const nodes = [...sources, ...targets];
+    // Coluna do meio: tudo o que entrou no mês.
+    const hubIndex = sources.length;
+    const hub: NodeData = { name: sources.length === 1 && sources[0].name === 'Receitas' ? 'Receitas do mês' : 'Entradas do mês', color: '#1EBE8C', real: totalFlow };
+    const nodes = [...sources, hub, ...targets];
     const links: Array<{ source: number; target: number; value: number }> = [];
+    sources.forEach((src, si) => links.push({ source: si, target: hubIndex, value: src.real }));
     targets.forEach((t, ti) => {
       // Zerado ainda precisa de uma faixa mínima para o nó aparecer.
       const v = t.always && t.real < totalFlow * 0.004 ? totalFlow * 0.004 : t.real;
       if (v <= 0) return;
-      sources.forEach((s, si) => links.push({ source: si, target: sources.length + ti, value: v * (s.real / totalFlow) }));
+      links.push({ source: hubIndex, target: hubIndex + 1 + ti, value: v });
     });
     return { data: { nodes, links }, totalFlow, sourceCount: sources.length };
-  }, [income, saved, flows, categoryColor]);
+  }, [income, incomeSources, saved, flows, categoryColor]);
 
   if (!model) {
     return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem receitas nem despesas neste mês.</p>;
   }
 
-  const height = Math.max(300, Math.min(540, 150 + model.data.nodes.length * 24));
+  const height = Math.max(320, Math.min(560, 150 + model.data.nodes.length * 22));
 
   return (
     <div style={{ height }}>
@@ -89,11 +104,12 @@ export function ExpenseSankey({
           nodePadding={16}
           nodeWidth={12}
           linkCurvature={0.5}
-          margin={{ top: 10, right: 210, bottom: 22, left: 130 }}
+          margin={{ top: 10, right: 230, bottom: 22, left: 210 }}
           sort={false}
           node={(p: any) => {
             const node = p.payload as NodeData & { depth: number };
             const isSource = node.depth === 0;
+            const isHub = node.depth === 1;
             const labelX = isSource ? p.x - 8 : p.x + p.width + 8;
             const pct = Math.round((node.real / model.totalFlow) * 100);
             const h = Math.max(3, p.height);
@@ -108,14 +124,14 @@ export function ExpenseSankey({
                       {node.name}
                     </text>
                     <text x={labelX} y={p.y + h / 2 + 12} textAnchor={isSource ? 'end' : 'start'} fontSize={11} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-500 dark:text-[#C0BCE2] ${cls}`} style={{ paintOrder: 'stroke' }}>
-                      {brl(node.real)}{isSource && model.sourceCount === 1 ? '' : ` · ${pct}%`}
+                      {brl(node.real)}{isSource || isHub ? '' : ` · ${pct}%`}
                     </text>
                   </>
                 ) : (
                   // Faixa fina: nome e valor na mesma linha, para todas as categorias aparecerem.
                   <text x={labelX} y={p.y + h / 2 + 4} textAnchor={isSource ? 'end' : 'start'} fontSize={11.5} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
                     <tspan fontWeight={500}>{node.name}</tspan>
-                    <tspan className="text-slate-500 dark:text-[#C0BCE2]" dx={6}>{brl(node.real)} · {pct}%</tspan>
+                    <tspan className="text-slate-500 dark:text-[#C0BCE2]" dx={6}>{brl(node.real)}{isSource || isHub ? '' : ` · ${pct}%`}</tspan>
                   </text>
                 )}
               </g>
