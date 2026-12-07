@@ -77,6 +77,7 @@ import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
 import { ExpenseSankey, groupCategories, type ExpenseFlow, type IncomeSource } from './ExpenseSankey';
 import { SavingsView, SavingsSummaryCard, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
+import { ChartTouchGuard } from './ChartTouchGuard';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
 import * as offline from './offline';
@@ -7881,7 +7882,8 @@ export default function App() {
                         </div>
                       );
                     })()}
-                    <ResponsiveContainer width="100%" height={150}>
+                    <ChartTouchGuard>{(chartKey) => (
+                    <ResponsiveContainer key={chartKey} width="100%" height={150}>
                       <ComposedChart data={evolutionData}>
                         <defs>
                           <linearGradient id="colorReceitas" x1="0" y1="0" x2="0" y2="1">
@@ -7915,6 +7917,7 @@ export default function App() {
                         <Line type="monotone" dataKey="saldo" name="Saldo" stroke="#8A7FF5" strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3, fill: '#8A7FF5', strokeWidth: 0 }} />
                       </ComposedChart>
                     </ResponsiveContainer>
+                    )}</ChartTouchGuard>
                   </CardContent>
                 </ShadcnCard>
 
