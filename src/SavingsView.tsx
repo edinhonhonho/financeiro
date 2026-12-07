@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { addMonths, differenceInCalendarMonths, format, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ArrowDownCircle, ArrowUpCircle, Landmark, Pencil, PiggyBank, Plus, TrendingUp } from 'lucide-react';
-import { Area, AreaChart, Bar, BarChart, Cell, ComposedChart, Line, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, ComposedChart, Line, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useTransientTooltip } from './useTransientTooltip';
 import { cn } from '@/lib/utils';
 
@@ -33,14 +33,16 @@ const brlShort = (v: number) => {
 };
 
 /** Pop-up dos gráficos de evolução: nome do mês e os valores, em vez de nomes técnicos das séries. */
-function SavingsTip({ active, payload, mode }: { active?: boolean; payload?: Array<{ payload: { monthDate: Date; net: number; yield: number; balance: number; principal: number } }>; mode: 'balance' | 'month' }) {
+function SavingsTip({ active, payload }: { active?: boolean; payload?: Array<{ payload: { monthDate: Date; net: number; yield: number; balance: number; principal: number } }> }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   const rawTitle = format(p.monthDate, "MMMM 'de' yyyy", { locale: ptBR });
   const title = rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1);
-  const rows: Array<[string, number, string]> = mode === 'balance'
-    ? [['Total acumulado', p.balance, 'text-emerald-600 dark:text-emerald-400'], ['Do seu bolso', p.principal, 'text-primary'], ['Rendimento acumulado', Math.round((p.balance - p.principal) * 100) / 100, 'text-amber-600 dark:text-amber-400']]
-    : [['Guardado no mês', p.net, p.net < 0 ? 'text-rose-500' : 'text-primary'], ['Rendimento', p.yield, 'text-amber-600 dark:text-amber-400']];
+  const rows: Array<[string, number, string]> = [
+    ['Total acumulado', p.balance, 'text-emerald-600 dark:text-emerald-400'],
+    ['Do seu bolso', p.principal, 'text-primary'],
+    ['Rendimento acumulado', Math.round((p.balance - p.principal) * 100) / 100, 'text-amber-600 dark:text-amber-400'],
+  ];
   return (
     <div className="rounded-xl bg-white dark:bg-[#3B3874] shadow-[0_8px_24px_rgba(60,50,120,0.18)] px-3 py-2.5 text-xs min-w-[176px] pointer-events-none">
       <p className="font-medium text-slate-700 dark:text-[#EDEAF9] mb-1.5">{title}</p>
@@ -53,7 +55,6 @@ function SavingsTip({ active, payload, mode }: { active?: boolean; payload?: Arr
     </div>
   );
 }
-
 
 /**
  * Grade de calor: um quadradinho por mês (linhas = meses, colunas = anos).
@@ -197,8 +198,6 @@ export function SavingsView({
   const [range, setRange] = useState<Range>(12);
   const [bankFilter, setBankFilter] = useState<BankFilter>('all');
   const evoTip = useTransientTooltip();
-  const barsTip = useTransientTooltip();
-  const barsScroll = useRef<HTMLDivElement>(null);
   const monthKey = format(month, 'yyyy-MM');
   const bankById = useMemo(() => new Map(banks.map(b => [b.id, b])), [banks]);
   // Banco apagado: volta para "todos".
@@ -263,21 +262,6 @@ export function SavingsView({
     const totalSaved = sorted.reduce((acc, e) => acc + saved(e), 0);
     return { sorted, total, totalYield, points, average: totalSaved / monthsSpan, net, yld };
   }, [scoped, range, month]);
-
-  // O gráfico de barras abre no fim (meses mais recentes).
-  useEffect(() => {
-    const el = barsScroll.current;
-    if (el) el.scrollLeft = el.scrollWidth;
-  }, [range, activeFilter, data.points.length]);
-
-  // Escala do "mês a mês": um mês com resgate ou aporte enorme achata todos os outros, então a escala
-  // acompanha os meses comuns e a barra gigante é cortada (o valor real aparece ao tocar).
-  const barScale = useMemo(() => {
-    const vals = data.points.flatMap(p => [Math.abs(p.net), p.yield]).filter(v => v > 0).sort((a, b) => a - b);
-    if (vals.length < 6) return null;
-    const cap = Math.max(300, vals[Math.floor(vals.length * 0.88)] * 1.5);
-    return vals[vals.length - 1] > cap * 1.25 ? cap : null;
-  }, [data.points]);
 
   const monthNet = data.net.get(monthKey) ?? 0;
   const monthYield = data.yld.get(monthKey) ?? 0;
@@ -406,7 +390,7 @@ export function SavingsView({
               </defs>
               <XAxis dataKey="key" tickFormatter={(k: string) => data.points.find(p => p.key === k)?.label ?? ''} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} tick={{ fontSize: 11, fontWeight: 500, fill: '#9C93BE' }} />
               <YAxis orientation="right" width={56} tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: '#9C93BE' }} tickFormatter={brlShort} domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(100, max)]} />
-              <Tooltip cursor={{ stroke: '#8A7FF5', strokeOpacity: 0.35, strokeDasharray: '3 3' }} content={<SavingsTip mode="balance" />} />
+              <Tooltip cursor={{ stroke: '#8A7FF5', strokeOpacity: 0.35, strokeDasharray: '3 3' }} content={<SavingsTip />} />
               {data.points.some(p => p.key === monthKey) && <ReferenceLine x={monthKey} stroke="#8A7FF5" strokeOpacity={0.45} strokeDasharray="3 3" />}
               <Area type="monotone" dataKey="balance" stroke="#1EBE8C" strokeWidth={2.5} fill="url(#sv-evo)" dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
               <Line type="monotone" dataKey="principal" stroke="#8A7FF5" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
@@ -415,39 +399,6 @@ export function SavingsView({
           </ResponsiveContainer>
         </div>
 
-        {/* Mês a mês: quanto foi guardado (ou retirado) e quanto rendeu. Toque numa barra para ver o mês. */}
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-white/[0.08]">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-1">
-            <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Mês a mês</p>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-primary/70" />Guardado</span>
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-amber-400" />Rendimento</span>
-            </p>
-          </div>
-          {barScale != null && <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mb-1">Barras muito altas aparecem cortadas. Toque nelas para ver o valor.</p>}
-          <div ref={barsScroll} className="overflow-x-auto scrollbar-hide">
-            <div ref={barsTip.ref} {...barsTip.touchProps} className="h-[160px] select-none" style={{ minWidth: data.points.length > 12 ? data.points.length * 30 : undefined }}>
-              <ResponsiveContainer key={barsTip.chartKey} width="100%" height="100%">
-                <BarChart data={data.points} margin={{ top: 8, right: 4, left: 4, bottom: 0 }} barGap={2} barCategoryGap="22%">
-                  <XAxis dataKey="key" tickFormatter={(k: string) => data.points.find(p => p.key === k)?.label ?? ''} tickLine={false} axisLine={false} interval={data.points.length > 12 ? 'preserveStartEnd' : 0} minTickGap={16} tick={{ fontSize: 10, fontWeight: 500, fill: '#9C93BE' }} />
-                  <YAxis hide allowDataOverflow={barScale != null} domain={barScale != null ? [-barScale, barScale] : [(min: number) => Math.min(0, min), (max: number) => Math.max(50, max)]} />
-                  <Tooltip cursor={{ fill: 'rgba(138,127,245,0.08)' }} content={<SavingsTip mode="month" />} />
-                  <ReferenceLine y={0} stroke="#9C93BE" strokeOpacity={0.25} />
-                  <Bar dataKey="net" radius={[6, 6, 6, 6]} cursor="pointer" isAnimationActive={false} onClick={(d: any) => d?.monthDate && onMonthChange(d.monthDate)}>
-                    {data.points.map(pt => (
-                      <Cell key={pt.key} fill={pt.net < 0 ? '#F43F5E' : '#8A7FF5'} fillOpacity={pt.key === monthKey ? 1 : 0.35} />
-                    ))}
-                  </Bar>
-                  <Bar dataKey="yield" radius={[6, 6, 6, 6]} cursor="pointer" isAnimationActive={false} onClick={(d: any) => d?.monthDate && onMonthChange(d.monthDate)}>
-                    {data.points.map(pt => (
-                      <Cell key={pt.key} fill="#FBBF24" fillOpacity={pt.key === monthKey ? 1 : 0.5} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
       </div>
 
       <SavingsHeatmap entries={scoped} month={month} onMonthChange={onMonthChange} />
