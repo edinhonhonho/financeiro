@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { addMonths, differenceInCalendarMonths, format, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ArrowDownCircle, ArrowUpCircle, Landmark, Pencil, PiggyBank, Plus, TrendingUp } from 'lucide-react';
@@ -50,6 +50,116 @@ function SavingsTip({ active, payload, mode }: { active?: boolean; payload?: Arr
           <span className={cn("font-medium tabular-nums", color)}>{brl(value)}</span>
         </p>
       ))}
+    </div>
+  );
+}
+
+
+/**
+ * Grade de calor: um quadradinho por mês (linhas = meses, colunas = anos).
+ * Verde = guardou mais do que retirou; vermelho = retirou mais; a cor fica mais forte quanto maior o valor.
+ * Tocar num mês muda o mês da página.
+ */
+function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEntry[]; month: Date; onMonthChange: (d: Date) => void }) {
+  const info = useMemo(() => {
+    const m = new Map<string, { dep: number; wd: number; yld: number }>();
+    entries.forEach(e => {
+      const k = e.date.slice(0, 7);
+      const o = m.get(k) ?? { dep: 0, wd: 0, yld: 0 };
+      if (e.kind === 'deposit') o.dep += e.amount; else if (e.kind === 'withdraw') o.wd += e.amount; else o.yld += e.amount;
+      m.set(k, o);
+    });
+    const now = new Date();
+    const lastYear = Math.max(now.getFullYear(), month.getFullYear(), ...entries.map(e => Number(e.date.slice(0, 4))));
+    const firstYear = entries.length ? Math.min(...entries.map(e => Number(e.date.slice(0, 4)))) : lastYear;
+    const years: number[] = [];
+    for (let y = firstYear; y <= lastYear; y++) years.push(y);
+    // Intensidade: acompanha os meses comuns, para um mês gigante não apagar os demais.
+    const abs = [...m.values()].map(o => Math.abs(o.dep - o.wd)).filter(v => v >= 1).sort((a, b) => a - b);
+    const cap = Math.max(300, abs.length ? abs[Math.floor(abs.length * 0.9)] : 0);
+    // Saldo no fim de cada ano (mostra o ano parcial até hoje).
+    const balanceAt = (y: number) => entries.filter(e => Number(e.date.slice(0, 4)) <= y).reduce((a, e) => a + signed(e), 0);
+    return { m, years, cap, balanceAt, nowKey: format(now, 'yyyy-MM') };
+  }, [entries, month]);
+
+  const monthKey = format(month, 'yyyy-MM');
+  const sel = info.m.get(monthKey) ?? { dep: 0, wd: 0, yld: 0 };
+  const compact = (v: number) => {
+    const a = Math.abs(v);
+    const t = a >= 1000 ? `${(a / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}k` : a.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+    return `${v < 0 ? '−' : '+'}${t}`;
+  };
+  const names = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const cols = `30px repeat(${info.years.length}, minmax(44px, 1fr))`;
+  // Se houver anos demais para caber, a grade rola e abre nos anos mais recentes.
+  const heatScroll = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = heatScroll.current; if (el) el.scrollLeft = el.scrollWidth; }, [info.years.length]);
+
+  return (
+    <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-3">
+        <div>
+          <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Entradas e retiradas</p>
+          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">Guardado menos retirado em cada mês. Toque num mês para ver os registros.</p>
+        </div>
+        <p className="flex items-center gap-1.5 text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+          retirou
+          <span className="flex gap-0.5">{[0.85, 0.45].map(a => <span key={a} className="w-3 h-3 rounded-[4px]" style={{ background: `rgba(244,63,94,${a})` }} />)}</span>
+          <span className="w-3 h-3 rounded-[4px] bg-slate-200/80 dark:bg-white/10" />
+          <span className="flex gap-0.5">{[0.45, 0.85].map(a => <span key={a} className="w-3 h-3 rounded-[4px]" style={{ background: `rgba(30,190,140,${a})` }} />)}</span>
+          guardou
+        </p>
+      </div>
+      <div ref={heatScroll} className="overflow-x-auto scrollbar-hide">
+        <div className="grid gap-1 mx-auto" style={{ gridTemplateColumns: cols, maxWidth: 30 + info.years.length * 112 }}>
+          <span />
+          {info.years.map(y => <span key={y} className="text-[11px] font-medium text-center text-slate-500 dark:text-[#B4B0D8] pb-0.5">{y}</span>)}
+          {names.map((n, mi) => (
+            <Fragment key={n}>
+              <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] self-center">{n}</span>
+              {info.years.map(y => {
+                const key = `${y}-${String(mi + 1).padStart(2, '0')}`;
+                const future = key > info.nowKey;
+                const o = info.m.get(key);
+                const v = o ? Math.round((o.dep - o.wd) * 100) / 100 : 0;
+                const active = key === monthKey;
+                const strength = Math.min(1, Math.abs(v) / info.cap);
+                const alpha = 0.2 + 0.7 * strength;
+                const bg = future ? 'transparent' : Math.abs(v) < 1 ? undefined : v > 0 ? `rgba(30,190,140,${alpha})` : `rgba(244,63,94,${alpha})`;
+                const strong = alpha > 0.62 && Math.abs(v) >= 1;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={future}
+                    onClick={() => onMonthChange(new Date(y, mi, 1))}
+                    aria-label={`${names[mi]} de ${y}: ${o ? brl(v) : 'sem registros'}`}
+                    aria-pressed={active}
+                    className={cn(
+                      "h-[30px] rounded-lg text-[10px] font-medium tabular-nums flex items-center justify-center transition-shadow",
+                      !future && Math.abs(v) < 1 && "bg-slate-100 dark:bg-white/[0.07]",
+                      future && "pointer-events-none",
+                      strong ? "text-white" : "text-slate-600 dark:text-[#EDE9E3]",
+                      active && "ring-2 ring-primary ring-offset-1 ring-offset-card"
+                    )}
+                    style={bg ? { background: bg } : undefined}
+                  >
+                    {future || Math.abs(v) < 1 ? '' : compact(v)}
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
+          <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] self-center pt-1 border-t border-transparent">saldo</span>
+          {info.years.map(y => <span key={y} className="text-[11px] font-medium tabular-nums text-center text-slate-700 dark:text-[#EDE9E3] pt-1.5">{brlShort(info.balanceAt(y))}</span>)}
+        </div>
+      </div>
+      <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] mt-3 pt-3 border-t border-slate-100 dark:border-white/[0.08]">
+        <span className="font-medium text-slate-700 dark:text-[#EDEAF9]">{format(month, "MMMM 'de' yyyy", { locale: ptBR })}:</span>{' '}
+        guardou <span className="font-medium text-emerald-600 dark:text-emerald-400">{brl(sel.dep)}</span>
+        {' · '}retirou <span className="font-medium text-rose-500">{brl(sel.wd)}</span>
+        {' · '}rendeu <span className="font-medium text-amber-600 dark:text-amber-400">{brl(sel.yld)}</span>
+      </p>
     </div>
   );
 }
@@ -339,6 +449,8 @@ export function SavingsView({
           </div>
         </div>
       </div>
+
+      <SavingsHeatmap entries={scoped} month={month} onMonthChange={onMonthChange} />
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3 px-1">
