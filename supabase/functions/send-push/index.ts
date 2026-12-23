@@ -40,6 +40,7 @@ Deno.serve(async (req) => {
     const prefKey: Record<string, string> = {
       assigned: 'shared', consent_request: 'shared', consent_response: 'shared',
       payment_signal: 'payments', payment_rejected: 'payments',
+      value_change_request: 'shared', value_change_accepted: 'shared', value_change_rejected: 'shared',
       due_reminder: 'due', card_reminder: 'cards', budget_alert: 'budget'
     };
     const { data: profile } = await supabase

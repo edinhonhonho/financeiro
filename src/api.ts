@@ -1,5 +1,5 @@
 import { supabase, handleSupabaseError, OperationType } from './supabaseClient';
-import { Transaction, Card, Person, Category, UserProfile, PublicProfile, AppNotification, PersonConsent } from './types';
+import { Transaction, Card, Person, Category, UserProfile, PublicProfile, AppNotification, PersonConsent, ValueChangeRequest } from './types';
 
 // ----------------------------------------------------------------------------
 // Realtime
@@ -449,6 +449,33 @@ export async function signalSharedPayment(transactionId: string) {
 export async function rejectSharedPayment(transactionId: string, payerUserId: string) {
   const { error } = await supabase.rpc('reject_shared_payment', { tx: transactionId, payer: payerUserId });
   if (error) handleSupabaseError(error, OperationType.UPDATE, 'transactions');
+}
+
+/** Pedidos de alteração de valor em que sou quem criou a movimentação ou quem pediu (a RLS só devolve os meus). */
+export async function fetchValueChangeRequests(): Promise<ValueChangeRequest[]> {
+  const { data, error } = await supabase
+    .from('value_change_requests')
+    .select('*')
+    .order('createdAt', { ascending: false })
+    .limit(200);
+  if (error) handleSupabaseError(error, OperationType.LIST, 'value_change_requests');
+  return ((data ?? []) as ValueChangeRequest[]).map(r => ({ ...r, currentAmount: Number(r.currentAmount), proposedAmount: Number(r.proposedAmount) }));
+}
+
+/** Quem foi associado pede para mudar o valor da sua parte; quem criou decide (ver supabase/value_change_requests.sql). */
+export async function requestValueChange(transactionId: string, amount: number, reason?: string) {
+  const { error } = await supabase.rpc('request_value_change', { tx: transactionId, new_amount: amount, reason: reason?.trim() || null });
+  if (error) handleSupabaseError(error, OperationType.UPDATE, 'value_change_requests');
+}
+
+export async function respondValueChange(requestId: string, accept: boolean) {
+  const { error } = await supabase.rpc('respond_value_change', { req: requestId, accept });
+  if (error) handleSupabaseError(error, OperationType.UPDATE, 'value_change_requests');
+}
+
+export async function cancelValueChange(requestId: string) {
+  const { error } = await supabase.rpc('cancel_value_change', { req: requestId });
+  if (error) handleSupabaseError(error, OperationType.UPDATE, 'value_change_requests');
 }
 
 export async function deleteNotifications(ids: string[]) {

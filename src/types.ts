@@ -115,11 +115,27 @@ export interface AppNotification {
   id: string;
   userId: string;
   fromUserId?: string | null;
-  type: 'consent_request' | 'assigned' | 'consent_response' | 'payment_signal' | 'payment_rejected' | 'due_reminder' | 'card_reminder' | 'budget_alert';
+  type: 'consent_request' | 'assigned' | 'consent_response' | 'payment_signal' | 'payment_rejected' | 'due_reminder' | 'card_reminder' | 'budget_alert' | 'value_change_request' | 'value_change_accepted' | 'value_change_rejected';
   title: string;
   body?: string | null;
   transactionId?: string | null;
   consentId?: string | null;
+  // Pedido de alteração de valor a que o aviso se refere (ver supabase/value_change_requests.sql).
+  requestId?: string | null;
   read: boolean;
   createdAt: string;
+}
+
+/** Pedido de quem foi associado a uma movimentação para mudar o valor da sua parte. */
+export interface ValueChangeRequest {
+  id: string;
+  transactionId: string;
+  ownerId: string;
+  requesterId: string;
+  currentAmount: number;
+  proposedAmount: number;
+  note?: string | null;
+  status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
+  createdAt: string;
+  resolvedAt?: string | null;
 }

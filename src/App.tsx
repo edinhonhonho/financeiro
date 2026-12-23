@@ -127,7 +127,7 @@ import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval, addMonths
 import { ptBR } from 'date-fns/locale';
 import Papa from 'papaparse';
 
-import { Transaction, Card, TransactionType, RecurrenceType, Person, UserProfile, Category, PublicProfile, AppNotification, NotificationPrefKey } from './types';
+import { Transaction, Card, TransactionType, RecurrenceType, Person, UserProfile, Category, PublicProfile, AppNotification, NotificationPrefKey, ValueChangeRequest } from './types';
 import { mockCategories } from './mockData';
 import { cn } from '@/lib/utils';
 import { supabase, signInWithPassword, signUpWithPassword, resetPasswordForEmail, updatePassword, logout, OperationType, handleSupabaseError, translateAuthError } from './supabaseClient';
@@ -1145,6 +1145,13 @@ export default function App() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [respondingConsentId, setRespondingConsentId] = useState<string | null>(null);
   const [sharedTxDetail, setSharedTxDetail] = useState<Transaction | null>(null);
+  // Pedidos de alteração de valor (os que eu fiz e os que me fizeram).
+  const [valueRequests, setValueRequests] = useState<ValueChangeRequest[]>([]);
+  const [valueRequestOpen, setValueRequestOpen] = useState(false);
+  const [valueRequestAmount, setValueRequestAmount] = useState('');
+  const [valueRequestNote, setValueRequestNote] = useState('');
+  const [valueRequestBusy, setValueRequestBusy] = useState(false);
+  const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
   const [isAvisosOpen, setIsAvisosOpen] = useState(false);
   // Esconder valores (olho no topo): troca os R$ por "•••" em toda a tela.
   const [hideValues, setHideValues] = useState(() => {
@@ -1583,7 +1590,67 @@ export default function App() {
     } catch (err) {
       console.warn('Notificações indisponíveis:', err);
     }
+    // Pedidos de alteração de valor: sem a tabela (SQL ainda não rodado) o recurso só fica invisível.
+    try {
+      setValueRequests(await api.fetchValueChangeRequests());
+    } catch (err) {
+      console.warn('Pedidos de alteração indisponíveis:', err);
+    }
   }, [user]);
+
+  const valueRequestErrorMessage = (err: unknown) => {
+    const message = extractErrorMessage(err);
+    return /request_value_change|respond_value_change|cancel_value_change|value_change_requests|schema cache/i.test(message)
+      ? 'Falta configurar o banco: rode o arquivo supabase/value_change_requests.sql no SQL Editor do Supabase.'
+      : message;
+  };
+
+  /** Quem foi associado pede para mudar o valor da sua parte (vai para quem criou decidir). */
+  const submitValueRequest = async (t: Transaction) => {
+    const amount = Math.round(parseCurrency(valueRequestAmount) * 100) / 100;
+    if (!amount || amount <= 0) { showAlert('Informe o valor', 'Digite o novo valor da sua parte.'); return; }
+    if (Math.abs(amount - t.amount) < 0.005) { showAlert('Mesmo valor', 'O valor novo é igual ao atual.'); return; }
+    if (!requireOnline('Pedir alteração de valor')) return;
+    setValueRequestBusy(true);
+    try {
+      await api.requestValueChange(t.id.replace('shared-', ''), amount, valueRequestNote);
+      setValueRequestOpen(false);
+      setValueRequestAmount('');
+      setValueRequestNote('');
+      await loadNotifications();
+    } catch (err) {
+      showAlert('Não foi possível enviar o pedido', valueRequestErrorMessage(err));
+    } finally {
+      setValueRequestBusy(false);
+    }
+  };
+
+  const cancelValueRequest = async (requestId: string) => {
+    if (!requireOnline('Cancelar o pedido')) return;
+    setValueRequestBusy(true);
+    try {
+      await api.cancelValueChange(requestId);
+      await loadNotifications();
+    } catch (err) {
+      showAlert('Não foi possível cancelar', valueRequestErrorMessage(err));
+    } finally {
+      setValueRequestBusy(false);
+    }
+  };
+
+  const respondValueRequest = async (requestId: string, accept: boolean) => {
+    if (!requireOnline(accept ? 'Aceitar a alteração' : 'Recusar a alteração')) return;
+    setRespondingRequestId(requestId);
+    try {
+      await api.respondValueChange(requestId, accept);
+      await Promise.all([loadNotifications(), loadTransactions()]);
+    } catch (err) {
+      showAlert(accept ? 'Não foi possível aceitar' : 'Não foi possível recusar', valueRequestErrorMessage(err));
+      await loadNotifications();
+    } finally {
+      setRespondingRequestId(null);
+    }
+  };
 
   const handleConsentResponse = async (n: AppNotification, status: 'accepted' | 'declined') => {
     if (!n.consentId) return;
@@ -1617,6 +1684,7 @@ export default function App() {
   /** Notificação que ainda espera uma resposta minha (aceitar/recusar ou confirmar/recusar pagamento). */
   const notificationNeedsAction = (n: AppNotification) => {
     if (n.type === 'consent_request') return !n.read;
+    if (n.type === 'value_change_request') return valueRequests.some(r => r.id === n.requestId && r.status === 'pending');
     if (n.type === 'payment_signal') {
       const tx = transactions.find(x => x.id === n.transactionId);
       return !!tx && tx.status !== 'actual' && !!tx.sharedPaidAt;
@@ -5417,10 +5485,13 @@ export default function App() {
         const action = n.type === 'payment_signal' ? 'avisou que já pagou'
           : n.type === 'payment_rejected' ? 'não reconheceu seu pagamento'
           : n.type === 'assigned' ? 'associou uma movimentação a você'
+          : n.type === 'value_change_request' ? 'pediu para alterar um valor'
+          : n.type === 'value_change_accepted' ? 'aceitou a alteração de valor'
+          : n.type === 'value_change_rejected' ? 'recusou a alteração de valor'
           : n.type === 'consent_request' ? 'quer associar movimentações a você'
           : n.title.includes(' aceitou') ? 'aceitou o compartilhamento' : 'recusou o compartilhamento';
         const senderName = sender?.name
-          || n.title.replace(/ (disse que já pagou|não reconheceu .*|associou .*|quer associar .*|aceitou .*|recusou .*)$/, '')
+          || n.title.replace(/ (disse que já pagou|não reconheceu .*|associou .*|pediu .*|quer associar .*|aceitou .*|recusou .*)$/, '')
           || 'Alguém';
         // Movimentação da notificação: a minha (quando me avisaram que pagaram)
         // ou a espelhada (quando alguém me associou a uma dela).
@@ -5428,7 +5499,8 @@ export default function App() {
           ? transactions.find(x => x.id === n.transactionId) || transactions.find(x => x.id === `shared-${n.transactionId}`)
           : undefined;
         const isSystem = !n.fromUserId;
-        const TypeIcon = n.type === 'payment_signal' ? CheckCircle2 : n.type === 'payment_rejected' ? X : n.type === 'assigned' ? ArrowLeftRight : n.type === 'consent_request' ? Users
+        const valueReq = n.requestId ? valueRequests.find(r => r.id === n.requestId) : undefined;
+        const TypeIcon = n.type === 'payment_signal' ? CheckCircle2 : n.type === 'payment_rejected' ? X : n.type === 'value_change_request' ? Pencil : n.type === 'value_change_accepted' ? Check : n.type === 'value_change_rejected' ? X : n.type === 'assigned' ? ArrowLeftRight : n.type === 'consent_request' ? Users
           : n.type === 'due_reminder' ? Clock : n.type === 'card_reminder' ? CreditCard : n.type === 'budget_alert' ? PieChartIcon : UserCheck;
         return (
           <div key={n.id} className={cn("rounded-[1.5rem] p-4 space-y-3 bg-card shadow-soft", !n.read && "ring-1 ring-primary/30")}>
@@ -5441,7 +5513,7 @@ export default function App() {
                 )}
                 <span className={cn(
                   "absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#312E68] flex items-center justify-center text-white",
-                  n.type === 'payment_signal' ? "bg-emerald-500" : n.type === 'payment_rejected' || n.type === 'budget_alert' ? "bg-rose-500" : n.type === 'due_reminder' || n.type === 'card_reminder' ? "bg-amber-500" : "bg-primary"
+                  n.type === 'payment_signal' || n.type === 'value_change_accepted' ? "bg-emerald-500" : n.type === 'payment_rejected' || n.type === 'value_change_rejected' || n.type === 'budget_alert' ? "bg-rose-500" : n.type === 'due_reminder' || n.type === 'card_reminder' ? "bg-amber-500" : "bg-primary"
                 )}>
                   <TypeIcon size={10} strokeWidth={3} />
                 </span>
@@ -5459,7 +5531,29 @@ export default function App() {
               </div>
             </div>
 
-            {tx ? (
+            {valueReq && (n.type === 'value_change_request' || n.type === 'value_change_accepted' || n.type === 'value_change_rejected') ? (
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#3B3874] px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{(tx?.description ?? n.body ?? '').split(' · ')[0].split(' — ')[0]}</p>
+                    {tx && (
+                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">
+                        {monthLabel(getTransactionEffectiveMonth(tx))}
+                        {tx.installments ? ` · parcela ${tx.installments.current}/${tx.installments.total}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <p className="font-heading font-medium text-sm tracking-tight whitespace-nowrap shrink-0 tabular-nums">
+                    <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">R$ {valueReq.currentAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="text-slate-400 dark:text-[#B4B0D8]"> → </span>
+                    <span className="text-slate-800 dark:text-[#EDE9E3]">R$ {valueReq.proposedAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </p>
+                </div>
+                {valueReq.note && n.type === 'value_change_request' && (
+                  <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] leading-relaxed">“{valueReq.note}”</p>
+                )}
+              </div>
+            ) : tx ? (
               <div className="rounded-2xl bg-slate-50 dark:bg-[#3B3874] px-4 py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{tx.description.split(' · ')[0]}</p>
@@ -5517,6 +5611,49 @@ export default function App() {
                 </button>
               </div>
             ))}
+
+            {n.type === 'value_change_request' && (!valueReq ? null : valueReq.status === 'pending' ? (
+              <>
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
+                  Aceitando, o valor da parte de {senderName.split(' ')[0]} muda nesta movimentação{tx?.installments || tx?.seriesId ? ' (só neste mês, as outras parcelas continuam como estão)' : ''}.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={respondingRequestId === valueReq.id}
+                    onClick={() => respondValueRequest(valueReq.id, false)}
+                    className="flex-1 h-10 rounded-full bg-secondary text-secondary-foreground text-xs font-medium disabled:opacity-50 active:scale-95 transition-all"
+                  >
+                    Recusar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={respondingRequestId === valueReq.id}
+                    onClick={() => respondValueRequest(valueReq.id, true)}
+                    className="flex-1 h-10 rounded-full bg-primary text-white text-xs font-medium disabled:opacity-50 active:scale-95 transition-all"
+                  >
+                    Aceitar alteração
+                  </button>
+                </div>
+              </>
+            ) : valueReq.status === 'accepted' ? (
+              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <Check size={14} strokeWidth={2.5} /> Você aceitou · valor alterado
+              </p>
+            ) : valueReq.status === 'rejected' ? (
+              <p className="text-xs font-medium text-rose-500 dark:text-rose-400 flex items-center gap-1.5">
+                <X size={14} strokeWidth={2.5} /> Você recusou · {senderName.split(' ')[0]} foi avisado(a)
+              </p>
+            ) : (
+              <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Pedido cancelado por {senderName.split(' ')[0]}.</p>
+            ))}
+
+            {n.type === 'value_change_accepted' && (
+              <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">O valor da sua parte já foi atualizado.</p>
+            )}
+            {n.type === 'value_change_rejected' && (
+              <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">O valor continua o mesmo. Se precisar, fale com {senderName.split(' ')[0]}.</p>
+            )}
 
             {n.type === 'payment_rejected' && (
               <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
@@ -6672,10 +6809,11 @@ export default function App() {
           </DialogContent>
         </Dialog>
 
-        <Dialog open={!!sharedTxDetail} onOpenChange={(open) => { if (!open) setSharedTxDetail(null); }}>
+        <Dialog open={!!sharedTxDetail} onOpenChange={(open) => { if (!open) { setSharedTxDetail(null); setValueRequestOpen(false); } }}>
           <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[2.5rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
             {sharedTxDetail && (() => {
-              const t = sharedTxDetail;
+              // Versão atual (o valor muda quando quem criou aceita um pedido de alteração).
+              const t = transactions.find(x => x.id === sharedTxDetail.id) ?? sharedTxDetail;
               const iOwe = t.type !== 'income';
               const owner = people.find(pp => pp.id === t.payerPayee);
               const ownerName = owner?.name.split(' ')[0] || 'essa pessoa';
@@ -6724,6 +6862,102 @@ export default function App() {
                         Avisar que já paguei
                       </button>
                     ))}
+                  {(() => {
+                    // Pedido de alteração de valor: eu peço, quem criou decide.
+                    const realId = t.id.replace('shared-', '');
+                    const mine = valueRequests.filter(r => r.transactionId === realId && r.requesterId === user?.id);
+                    const pendingReq = mine.find(r => r.status === 'pending');
+                    const lastReq = mine[0];
+                    const money = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    if (pendingReq) {
+                      return (
+                        <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-3">
+                          <div className="flex items-start gap-3">
+                            <span className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0"><Clock size={15} /></span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Pedido enviado · aguardando {ownerName}</p>
+                              <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5 tabular-nums">
+                                {money(pendingReq.currentAmount)} → {money(pendingReq.proposedAmount)}
+                              </p>
+                              {pendingReq.note && <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] mt-1">“{pendingReq.note}”</p>}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={valueRequestBusy}
+                            onClick={() => cancelValueRequest(pendingReq.id)}
+                            className="w-full h-10 rounded-full bg-secondary text-secondary-foreground text-xs font-medium disabled:opacity-50 active:scale-95 transition-all"
+                          >
+                            Cancelar pedido
+                          </button>
+                        </div>
+                      );
+                    }
+                    if (t.status === 'actual' || t.sharedPaidAt) return null;
+                    return (
+                      <div className="space-y-3">
+                        {lastReq?.status === 'rejected' && !valueRequestOpen && (
+                          <p className="text-xs font-normal text-rose-500 dark:text-rose-400 text-center leading-relaxed">
+                            {ownerName} recusou seu pedido de {money(lastReq.proposedAmount)}. O valor continua {money(lastReq.currentAmount)}.
+                          </p>
+                        )}
+                        {valueRequestOpen ? (
+                          <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-3">
+                            <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Qual deveria ser o valor da sua parte?</p>
+                            <div className="relative">
+                              <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">R$</span>
+                              <Input
+                                autoFocus
+                                inputMode="numeric"
+                                placeholder="0,00"
+                                className="h-12 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-medium text-lg pl-12 pr-5 tabular-nums"
+                                value={valueRequestAmount}
+                                onChange={(e) => setValueRequestAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
+                                onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
+                              />
+                            </div>
+                            <Input
+                              placeholder="Motivo (opcional). Ex: não consumi o item X"
+                              maxLength={140}
+                              className="h-11 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm px-4"
+                              value={valueRequestNote}
+                              onChange={(e) => setValueRequestNote(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
+                            />
+                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
+                              {ownerName} recebe o pedido e escolhe se aceita. O valor só muda se ele(a) aceitar{t.installments || t.seriesId ? ', e vale só para este mês' : ''}.
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={valueRequestBusy}
+                                onClick={() => { setValueRequestOpen(false); setValueRequestAmount(''); setValueRequestNote(''); }}
+                                className="flex-1 h-11 rounded-full bg-secondary text-secondary-foreground text-sm font-medium disabled:opacity-50 active:scale-95 transition-all"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={valueRequestBusy || !parseCurrency(valueRequestAmount)}
+                                onClick={() => submitValueRequest(t)}
+                                className="flex-1 h-11 rounded-full bg-primary text-white text-sm font-medium disabled:opacity-40 active:scale-95 transition-all"
+                              >
+                                {valueRequestBusy ? 'Enviando…' : 'Enviar pedido'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { setValueRequestAmount(maskCurrency(String(Math.round(t.amount * 100)))); setValueRequestNote(''); setValueRequestOpen(true); }}
+                            className="w-full h-12 rounded-full bg-white dark:bg-[#312E68] text-primary text-sm font-medium flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all"
+                          >
+                            <Pencil size={14} strokeWidth={2.5} /> Solicitar alteração de valor
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] text-center">Só quem criou pode editar ou excluir essa movimentação.</p>
                 </div>
               );
