@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
+import { sumMoney, formatBRL, formatPercent } from './format';
 
 export type ExpenseFlow = { category: string; value: number };
 /** Uma fonte de receita do mês (ex.: Salário, Reembolsos). */
 export type IncomeSource = { name: string; value: number; color?: string };
 
-const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const brl = formatBRL;
 /** Quantas categorias aparecem antes de juntar o resto em "Outras" (vale no diagrama e no card de categorias). */
 export const MAX_VISIBLE_CATEGORIES = 8;
 /** Categorias pequenas e a própria "Outras" ficam juntas sob este nome. */
@@ -52,7 +53,7 @@ export function ExpenseSankey({
   const model = useMemo(() => {
     const targets: NodeData[] = groupCategories(flows.map(f => ({ name: f.category, value: f.value }))).map(g => ({ name: g.name, color: g.isOther ? '#9C93BE' : categoryColor(g.name), real: g.value }));
 
-    const expenses = targets.reduce((a, t) => a + t.real, 0);
+    const expenses = sumMoney(targets, t => t.real);
     const savedPos = Math.max(0, saved);
     const withdrawn = Math.max(0, -saved);
     const available = Math.max(0, income) + Math.max(0, credits) + withdrawn;
@@ -76,7 +77,7 @@ export function ExpenseSankey({
     // Poupado: sempre o último (embaixo), mesmo zerado.
     targets.push({ name: 'Poupado', color: '#6366F1', real: savedPos, always: true });
 
-    const totalFlow = sources.reduce((a, s) => a + s.real, 0);
+    const totalFlow = sumMoney(sources, s => s.real);
     if (totalFlow <= 0.004 || sources.length === 0) return null;
 
     // Coluna do meio: tudo o que entrou no mês.
@@ -115,7 +116,7 @@ export function ExpenseSankey({
             const isSource = node.depth === 0;
             const isHub = node.depth === 1;
             const labelX = isSource ? p.x - 8 : p.x + p.width + 8;
-            const pct = Math.round((node.real / model.totalFlow) * 100);
+            const pct = formatPercent(node.real / model.totalFlow);
             const h = Math.max(3, p.height);
             const twoLines = h >= 30;
             const cls = "stroke-white dark:stroke-[#312E68]";
@@ -128,14 +129,14 @@ export function ExpenseSankey({
                       {node.name}
                     </text>
                     <text x={labelX} y={p.y + h / 2 + 12} textAnchor={isSource ? 'end' : 'start'} fontSize={11} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-500 dark:text-[#C0BCE2] ${cls}`} style={{ paintOrder: 'stroke' }}>
-                      {brl(node.real)}{isSource || isHub ? '' : ` · ${pct}%`}
+                      {brl(node.real)}{isSource || isHub ? '' : ` · ${pct}`}
                     </text>
                   </>
                 ) : (
                   // Faixa fina: nome e valor na mesma linha, para todas as categorias aparecerem.
                   <text x={labelX} y={p.y + h / 2 + 4} textAnchor={isSource ? 'end' : 'start'} fontSize={11.5} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
                     <tspan fontWeight={500}>{node.name}</tspan>
-                    <tspan className="text-slate-500 dark:text-[#C0BCE2]" dx={6}>{brl(node.real)}{isSource || isHub ? '' : ` · ${pct}%`}</tspan>
+                    <tspan className="text-slate-500 dark:text-[#C0BCE2]" dx={6}>{brl(node.real)}{isSource || isHub ? '' : ` · ${pct}`}</tspan>
                   </text>
                 )}
               </g>

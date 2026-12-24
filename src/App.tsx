@@ -127,6 +127,7 @@ import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval, addMonths
 import { ptBR } from 'date-fns/locale';
 import Papa from 'papaparse';
 
+import { toCents, round2, sumMoney, formatMoney, formatBRL, formatPercent, formatCompact } from './format';
 import { Transaction, Card, TransactionType, RecurrenceType, Person, UserProfile, Category, PublicProfile, AppNotification, NotificationPrefKey, ValueChangeRequest } from './types';
 import { mockCategories } from './mockData';
 import { cn } from '@/lib/utils';
@@ -255,20 +256,14 @@ const maskCurrency = (value: string) => {
   const cleanValue = value.replace(/\D/g, '');
   if (!cleanValue) return '0,00';
   const cents = parseInt(cleanValue, 10);
-  return (cents / 100).toLocaleString('pt-BR', { 
-    minimumFractionDigits: 2, 
-    maximumFractionDigits: 2 
-  });
+  return formatMoney(cents / 100);
 };
 
 const maskPercentage = (value: string) => {
   const cleanValue = value.replace(/\D/g, '');
   if (!cleanValue) return '0,00';
   const cents = parseInt(cleanValue, 10);
-  return (cents / 100).toLocaleString('pt-BR', { 
-    minimumFractionDigits: 2, 
-    maximumFractionDigits: 2 
-  });
+  return formatMoney(cents / 100);
 };
 
 const parseCurrency = (value: string) => {
@@ -527,7 +522,7 @@ function evaluateExpression(input: string): number | null {
   }
   const result = parseExpr();
   if (result === null || i !== src.length || !isFinite(result)) return null;
-  return Math.round(result * 100) / 100;
+  return round2(result);
 }
 
 /** Calculadora para os campos de valor: botão (ou a tecla "=" no campo) abre; "Usar valor" preenche o campo. */
@@ -559,7 +554,7 @@ function AmountCalculator({
   }, [open]);
   const result = evaluateExpression(expr);
   const valid = result !== null && result > 0;
-  const brl = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const brl = formatMoney;
   const apply = () => {
     if (!valid || result === null) return;
     onApply(Math.abs(result));
@@ -761,7 +756,7 @@ const matchesQuery = (query: string, ...fields: Array<string | number | undefine
     if (f === undefined || f === null) return false;
     if (typeof f === 'number') {
       // Valor da compra: aceita "45", "45,5", "45.50", "1.234,56" ou "1234".
-      const br = f.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const br = formatMoney(f);
       const forms = [br, br.replace(/\./g, ''), f.toFixed(2), String(f), String(f).replace('.', ',')];
       return forms.some(x => x.includes(q) || x.includes(q.replace('.', ',')));
     }
@@ -1288,7 +1283,7 @@ export default function App() {
   const generateChargeMessage = (person: Person, charges: ReturnType<typeof getPersonMonthlyCharges>, month: Date) => {
     const monthName = format(month, 'MMMM/yyyy', { locale: ptBR });
     const firstName = person.name.split(' ')[0];
-    const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const brl = formatBRL;
 
     if (charges.items.length === 0 && charges.payableItems.length === 0) {
       return `Oi ${firstName}! Fechando as contas de ${monthName}, não ficou nada pendente por aqui. 🙌`;
@@ -1617,7 +1612,6 @@ export default function App() {
   const computeValueRequest = (t: Transaction): { share: number; total: number | null } | null => {
     const typed = parseCurrency(valueRequestAmount);
     if (!typed || typed <= 0) return null;
-    const round2 = (v: number) => Math.round(v * 100) / 100;
     const total = t.sharedTotal ?? null;
     if (valueRequestMode === 'percent') {
       if (!total) return null;
@@ -1635,7 +1629,7 @@ export default function App() {
     setValueRequestMode(mode);
     const total = t.sharedTotal ?? 0;
     if (mode === 'percent') setValueRequestAmount(maskPercentage(String(Math.round((total ? t.amount / total : 0) * 10000))));
-    else setValueRequestAmount(maskCurrency(String(Math.round((mode === 'total' ? total : t.amount) * 100))));
+    else setValueRequestAmount(maskCurrency(String(toCents(mode === 'total' ? total : t.amount))));
   };
 
   /** Quem foi associado pede para mudar o valor da sua parte ou o total da compra (vai para quem criou decidir). */
@@ -2099,10 +2093,10 @@ export default function App() {
 
   /** Fatura sintética de um cartão num mês (soma das compras cuja competência cai nesse mês). */
   const computeCardBill = (card: Card, month: Date): Transaction => {
-    let amount = transactions
+    let amount = sumMoney(transactions
       .filter(t => t.type === 'card_purchase' && t.cardId === card.id && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === format(month, 'yyyy-MM'))
-      .reduce((acc, t) => acc + billAmount(t), 0);
-    amount = Math.max(0, Math.round(amount * 100) / 100); // estorno maior que as compras: fatura zerada
+      , t => billAmount(t));
+    amount = Math.max(0, round2(amount)); // estorno maior que as compras: fatura zerada
 
     const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
     const dueDay = card.dueDay ? Math.min(Number(card.dueDay), daysInMonth) : daysInMonth;
@@ -2208,18 +2202,18 @@ export default function App() {
 
     const pending = items.filter(t => t.status === 'planned');
     const paid = items.filter(t => t.status === 'actual');
-    const pendingTotal = pending.reduce((acc, t) => acc + t.amount, 0);
-    const paidTotal = paid.reduce((acc, t) => acc + t.amount, 0);
+    const pendingTotal = sumMoney(pending, t => t.amount);
+    const paidTotal = sumMoney(paid, t => t.amount);
 
     const payablePending = payableItems.filter(t => t.status === 'planned');
     const payablePaid = payableItems.filter(t => t.status === 'actual');
-    const payablePendingTotal = payablePending.reduce((acc, t) => acc + t.amount, 0);
-    const payablePaidTotal = payablePaid.reduce((acc, t) => acc + t.amount, 0);
+    const payablePendingTotal = sumMoney(payablePending, t => t.amount);
+    const payablePaidTotal = sumMoney(payablePaid, t => t.amount);
 
     return {
       items, pending, paid, pendingTotal, paidTotal, total: pendingTotal + paidTotal,
       payableItems, payablePending, payablePaid, payablePendingTotal, payablePaidTotal, payableTotal: payablePendingTotal + payablePaidTotal,
-      balance: pendingTotal - payablePendingTotal
+      balance: round2(pendingTotal - payablePendingTotal)
     };
   };
 
@@ -2233,8 +2227,8 @@ export default function App() {
     const out = { incomePlanned: 0, incomeActual: 0, expensesPlanned: 0, expensesActual: 0 };
     people.forEach(person => {
       const c = getPersonMonthlyCharges(person.id, month);
-      const sumIncome = (list: Transaction[]) => list.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
-      const sumExpense = (list: Transaction[]) => list.filter(t => t.type !== 'income').reduce((acc, t) => acc + t.amount, 0);
+      const sumIncome = (list: Transaction[]) => sumMoney(list.filter(t => t.type === 'income'), t => t.amount);
+      const sumExpense = (list: Transaction[]) => sumMoney(list.filter(t => t.type !== 'income'), t => t.amount);
       const planned = Math.min(sumIncome(c.pending), sumExpense(c.payablePending));
       const actual = Math.min(sumIncome(c.paid), sumExpense(c.payablePaid));
       out.incomePlanned += planned;
@@ -2253,12 +2247,12 @@ export default function App() {
   const computePersonBill = (person: Person, month: Date): Transaction => {
     const monthStr = format(month, 'yyyy-MM');
     const inMonth = (t: Transaction) => t.payerPayee === person.id && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === monthStr;
-    const receivable = transactions
+    const receivable = sumMoney(transactions
       .filter(t => isBundledIntoPersonBill(t) && t.type === 'income' && inMonth(t))
-      .reduce((acc, t) => acc + t.amount, 0);
-    const payable = transactions
+      , t => t.amount);
+    const payable = sumMoney(transactions
       .filter(t => isBundledIntoPersonBill(t) && t.type !== 'income' && inMonth(t))
-      .reduce((acc, t) => acc + t.amount, 0);
+      , t => t.amount);
     const net = receivable - payable;
     return {
       id: `person-bill-${person.id}`,
@@ -2765,7 +2759,9 @@ export default function App() {
     const points = Array.from({ length: CHART_MONTHS_HISTORY + FUTURE_MONTHS }).map((_, i) => {
       const monthDate = subMonths(currentDate, CHART_MONTHS_HISTORY - 1 - i);
       const charges = getPersonMonthlyCharges(activePerson.id, monthDate);
-      return { monthKey: format(monthDate, 'yyyy-MM'), label: format(monthDate, 'MMM', { locale: ptBR }), amount: charges.total + charges.payableTotal };
+      // Em aberto = ainda há algo a receber ou a pagar nesse mês (marcado no gráfico).
+      const open = charges.pending.length > 0 || charges.payablePending.length > 0;
+      return { monthKey: format(monthDate, 'yyyy-MM'), label: format(monthDate, 'MMM', { locale: ptBR }), amount: charges.total + charges.payableTotal, open };
     });
     const currentIdx = CHART_MONTHS_HISTORY - 1;
     let lastWithCharge = currentIdx;
@@ -2898,9 +2894,9 @@ export default function App() {
   // sobra é repartido igualmente entre as "partes", sempre truncando para
   // centavos, e os centavos que sobram vão para a primeira parte da lista.
   const getAssignmentsFromSplits = (total: number, splits: { personId: string; type: 'value' | 'parts' | 'percentage'; value: string }[]) => {
-    const totalCents = Math.round(total * 100);
+    const totalCents = toCents(total);
     const cents = splits.map(s => {
-      if (s.type === 'value') return Math.round(parseCurrency(s.value) * 100);
+      if (s.type === 'value') return toCents(parseCurrency(s.value));
       if (s.type === 'percentage') return Math.round(totalCents * (Number(s.value.replace(',', '.')) || 0) / 100);
       return 0;
     });
@@ -2954,30 +2950,30 @@ export default function App() {
     // é receita nem despesa de verdade — sai dos totais.
     const netted = getNettedOut(currentDate);
 
-    const incomePlanned = monthTransactions
+    const incomePlanned = round2(sumMoney(monthTransactions
       .filter(t => t.type === 'income' && t.status === 'planned')
-      .reduce((acc, t) => acc + t.amount, 0) - netted.incomePlanned;
+      , t => t.amount) - netted.incomePlanned);
 
-    const incomeActual = monthTransactions
+    const incomeActual = round2(sumMoney(monthTransactions
       .filter(t => t.type === 'income' && t.status === 'actual')
-      .reduce((acc, t) => acc + t.amount, 0) - netted.incomeActual;
+      , t => t.amount) - netted.incomeActual);
 
-    const expensesPlanned = monthTransactions
+    const expensesPlanned = round2(sumMoney(monthTransactions
       .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && effectiveStatus(t) === 'planned')
-      .reduce((acc, t) => acc + billAmount(t), 0) - netted.expensesPlanned;
+      , t => billAmount(t)) - netted.expensesPlanned);
 
-    const expensesActual = monthTransactions
+    const expensesActual = round2(sumMoney(monthTransactions
       .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && effectiveStatus(t) === 'actual')
-      .reduce((acc, t) => acc + billAmount(t), 0) - netted.expensesActual;
+      , t => billAmount(t)) - netted.expensesActual);
 
-    const incomeTotal = incomeActual + incomePlanned;
-    const expenseTotal = expensesActual + expensesPlanned;
+    const incomeTotal = round2(incomeActual + incomePlanned);
+    const expenseTotal = round2(expensesActual + expensesPlanned);
 
     const cardTotals = cards.map(card => ({
       ...card,
-      total: transactions
+      total: sumMoney(transactions
         .filter(t => t.type === 'card_purchase' && t.cardId === card.id)
-        .reduce((acc, t) => acc + billAmount(t), 0)
+        , t => billAmount(t))
     }));
 
     return {
@@ -2987,7 +2983,7 @@ export default function App() {
       expensesPlanned,
       expensesActual,
       expenseTotal,
-      balance: incomeActual - expensesActual,
+      balance: round2(incomeActual - expensesActual),
       cardTotals
     };
   }, [transactions, cards, people, currentDate]);
@@ -3005,7 +3001,7 @@ export default function App() {
     const netted = getNettedOut(date);
     income -= netted.incomePlanned + netted.incomeActual;
     expense -= netted.expensesPlanned + netted.expensesActual;
-    return { income, expense, balance: income - expense };
+    return { income, expense, balance: round2(income - expense) };
   };
 
   /** Quanto já foi gasto (pago ou previsto) em cada categoria com orçamento no mês selecionado. */
@@ -3014,11 +3010,11 @@ export default function App() {
     return categories
       .filter(c => (c.monthlyBudget ?? 0) > 0)
       .map(c => {
-        const spent = transactions
+        const spent = sumMoney(transactions
           .filter(t => (t.type === 'expense' || t.type === 'card_purchase') && !isBillPaymentRow(t) &&
             (t.categoryId ? t.categoryId === c.id : t.category === c.name) &&
             format(getTransactionEffectiveMonth(t), 'yyyy-MM') === key)
-          .reduce((acc, t) => acc + billAmount(t), 0);
+          , t => billAmount(t));
         const budget = c.monthlyBudget as number;
         return { category: c, spent, budget, pct: budget > 0 ? spent / budget : 0 };
       })
@@ -3052,9 +3048,9 @@ export default function App() {
     const categories = Array.from(new Set(currentMonthTransactions.map(catOf)));
     return categories.map(cat => ({
       name: cat,
-      value: currentMonthTransactions
+      value: sumMoney(currentMonthTransactions
         .filter(t => catOf(t) === cat && (t.type === 'expense' || t.type === 'card_purchase'))
-        .reduce((acc, t) => acc + billAmount(t), 0)
+        , t => billAmount(t))
     })).filter(d => d.value > 0);
   }, [transactions, currentDate, cards, onlyCompleted]);
 
@@ -3096,7 +3092,7 @@ export default function App() {
   // Poupado no mês = guardado − retirado (rendimento é ganho do dinheiro, não sai da receita).
   const sankeySaved = useMemo(() => {
     const key = format(currentDate, 'yyyy-MM');
-    return savingsEntries.filter(e => e.date.slice(0, 7) === key).reduce((a, e) => a + (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0), 0);
+    return sumMoney(savingsEntries.filter(e => e.date.slice(0, 7) === key), e => (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0));
   }, [savingsEntries, currentDate]);
 
   // 7 meses com o mês selecionado sempre no meio (3 antes, 3 depois). Segue o
@@ -3114,15 +3110,15 @@ export default function App() {
       const netted = getNettedOut(date);
       const nettedIncome = netted.incomeActual + (onlyCompleted ? 0 : netted.incomePlanned);
       const nettedExpense = netted.expensesActual + (onlyCompleted ? 0 : netted.expensesPlanned);
-      const income = monthTransactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0) - nettedIncome;
-      const expense = monthTransactions.filter(t => t.type === 'expense' || t.type === 'card_purchase').reduce((acc, t) => acc + billAmount(t), 0) - nettedExpense;
+      const income = round2(sumMoney(monthTransactions.filter(t => t.type === 'income'), t => t.amount) - nettedIncome);
+      const expense = round2(sumMoney(monthTransactions.filter(t => t.type === 'expense' || t.type === 'card_purchase'), t => billAmount(t)) - nettedExpense);
 
       data.push({
         name: format(date, 'MMM', { locale: ptBR }),
         current: i === 0,
         receitas: Math.max(0, income),
         despesas: Math.max(0, expense),
-        saldo: income - expense
+        saldo: round2(income - expense)
       });
     }
     return data;
@@ -3145,7 +3141,7 @@ export default function App() {
     setSvKind(e?.kind ?? opts?.kind ?? 'deposit');
     setSvBank(e ? (e.bankId ?? '') : (opts?.bankId ?? (savingsBanks.length === 1 ? savingsBanks[0].id : '')));
     setSvNote(e?.note ?? '');
-    setAmountInput(e ? maskCurrency(String(Math.round(e.amount * 100))) : opts?.amount ? maskCurrency(String(Math.round(opts.amount * 100))) : '0,00');
+    setAmountInput(e ? maskCurrency(String(toCents(e.amount))) : opts?.amount ? maskCurrency(String(toCents(opts.amount))) : '0,00');
     setNewTransaction(prev => ({ ...prev, date: e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd') }));
     setIsSavingsMode(true);
   };
@@ -3341,7 +3337,7 @@ export default function App() {
     // "Total da compra" no parcelado: cada parcela é o total dividido; os
     // centavos que sobram vão para a primeira parcela.
     const splitTotal = !editingTransaction && isInstallment && installmentValueMode === 'total' && installmentCount > 1;
-    const amount = splitTotal ? Math.floor(Math.round(enteredAmount * 100) / installmentCount) / 100 : enteredAmount;
+    const amount = splitTotal ? Math.floor(toCents(enteredAmount) / installmentCount) / 100 : enteredAmount;
     if (!newTransaction.description) {
       showAlert("Descrição necessária", "Por favor, informe a descrição do lançamento.");
       return;
@@ -3786,12 +3782,12 @@ export default function App() {
         });
 
         if (splitTotal) {
-          const leftoverCents = Math.round(enteredAmount * 100) - Math.round(amount * 100) * installmentCount;
+          const leftoverCents = toCents(enteredAmount) - toCents(amount) * installmentCount;
           const firstParcel = rows.find(r => !r.linkedToCard && r.installments?.current === 1);
           // Os centavos que sobram (da compra ou do valor em reais de uma pessoa) vão para a 1ª parcela.
           const hasValueSplit = personSplits.some(sp => sp.type === 'value');
           if (firstParcel && (leftoverCents > 0 || hasValueSplit)) {
-            if (leftoverCents > 0) firstParcel.amount = (Math.round(firstParcel.amount * 100) + leftoverCents) / 100;
+            if (leftoverCents > 0) firstParcel.amount = (toCents(firstParcel.amount) + leftoverCents) / 100;
             // A divisão com pessoas da 1ª parcela acompanha o valor maior.
             if (firstParcel.assignments && firstParcel.assignments.length > 0) {
               const firstShares = computeShareAssignments(firstParcel.amount, { count: installmentCount, first: true });
@@ -3938,7 +3934,7 @@ export default function App() {
     setRegistrarStep(0);
     setEditingTransaction(t);
     setNewTransaction(t);
-    setAmountInput(t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    setAmountInput(formatMoney(t.amount));
     setIsInstallment(!!t.installments);
     setInstallmentCount(t.installments?.total || 1);
     setIsRecurrent(t.recurrence !== 'none');
@@ -3974,7 +3970,7 @@ export default function App() {
       // Reconstrói o modo da divisão: partes iguais contando você, partes
       // iguais só entre eles, ou valores digitados.
       const first = txAssignments[0].amount;
-      const sum = txAssignments.reduce((acc, a) => acc + a.amount, 0);
+      const sum = sumMoney(txAssignments, a => a.amount);
       const allEqual = txAssignments.every(a => Math.abs(a.amount - first) < 0.011);
       const withMe = t.type !== 'income' && allEqual && Math.abs(first * (txAssignments.length + 1) - t.amount) < 0.02;
       const equalOnlyThem = allEqual && Math.abs(sum - t.amount) < 0.02;
@@ -3983,7 +3979,7 @@ export default function App() {
       setPersonSplits(txAssignments.map(a => ({
         personId: a.personId,
         type: asParts ? 'parts' as const : 'value' as const,
-        value: asParts ? '1' : maskCurrency(String(Math.round(a.amount * 100))),
+        value: asParts ? '1' : maskCurrency(String(toCents(a.amount))),
         owes: t.type === 'income' ? true : (a.owedByPerson ?? t.owedByPerson) !== false
       })));
     } else {
@@ -5075,7 +5071,7 @@ export default function App() {
   // Novo lançamento: repetição (etapa 2) e "Com quem?" (etapa 3), compartilhados
   // entre o wizard mobile e o formulário desktop.
   // ---------------------------------------------------------------------------
-  const brlFmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const brlFmt = formatBRL;
 
   /**
    * Divisão do lançamento entre as pessoas. `total` é o valor de UMA ocorrência.
@@ -5089,7 +5085,7 @@ export default function App() {
     const withMe = shareWithMe && !isIncome;
     const base = personSplits.map(sp => {
       if (parcels && parcels.count > 1 && sp.type === 'value') {
-        const cents = Math.round(parseCurrency(sp.value) * 100) || 0;
+        const cents = toCents(parseCurrency(sp.value)) || 0;
         const each = Math.floor(cents / parcels.count);
         const mine = parcels.first ? each + (cents - each * parcels.count) : each;
         return { personId: sp.personId, type: sp.type, value: maskCurrency(String(mine)) };
@@ -5141,8 +5137,8 @@ export default function App() {
   const repeatSection = (() => {
     const entered = parseCurrency(amountInput);
     const totalMode = installmentValueMode === 'total' && !editingTransaction;
-    const perParcel = totalMode ? Math.floor(Math.round(entered * 100) / repeatCount) / 100 : entered;
-    const firstParcelExtra = totalMode ? (Math.round(entered * 100) - Math.round(perParcel * 100) * repeatCount) / 100 : 0;
+    const perParcel = totalMode ? Math.floor(toCents(entered) / repeatCount) / 100 : entered;
+    const firstParcelExtra = totalMode ? (toCents(entered) - toCents(perParcel) * repeatCount) / 100 : 0;
     const startDate = newTransaction.date || format(new Date(), 'yyyy-MM-dd');
     const chip = (active: boolean) => cn(
       "h-8 px-3 rounded-full text-xs font-medium transition-all whitespace-nowrap",
@@ -5250,7 +5246,7 @@ export default function App() {
 
   const shareTotal = parseCurrency(amountInput);
   const shareAssignments = personSplits.length > 0 ? computeShareAssignments(shareTotal) : [];
-  const sharedSum = shareAssignments.reduce((acc, a) => acc + a.amount, 0);
+  const sharedSum = sumMoney(shareAssignments, a => a.amount);
   const isIncomeTx = newTransaction.type === 'income';
 
   const peopleSection = (
@@ -5354,7 +5350,7 @@ export default function App() {
                     {owes ? `← ${firstName} te ${isIncomeTx ? 'paga' : 'deve'}` : `→ você deve a ${firstName}`}
                   </p>
                   {isInstallment && installmentValueMode === 'total' && !editingTransaction && installmentCount > 1 && split.type === 'value' && (() => {
-                    const cents = Math.round(share * 100);
+                    const cents = toCents(share);
                     const each = Math.floor(cents / installmentCount);
                     const extra = cents - each * installmentCount;
                     return (
@@ -5369,7 +5365,7 @@ export default function App() {
                     className="w-24 h-9 bg-white dark:bg-[#312E68] border-0 rounded-lg font-medium text-sm px-2 text-right shadow-sm outline-none focus:ring-1 focus:ring-primary/30 shrink-0"
                     inputMode="numeric"
                     autoFocus
-                    value={split.type === 'value' ? split.value : maskCurrency(String(Math.round(share * 100)))}
+                    value={split.type === 'value' ? split.value : maskCurrency(String(toCents(share)))}
                     onChange={(e) => {
                       const value = maskCurrency(e.target.value);
                       setPersonSplits(prev => prev.map(sp => sp.personId === split.personId ? { ...sp, type: 'value', value } : sp));
@@ -5579,14 +5575,14 @@ export default function App() {
                     )}
                   </div>
                   <p className="font-heading font-medium text-sm tracking-tight whitespace-nowrap shrink-0 tabular-nums">
-                    <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">R$ {(valueReq.proposedTotal != null ? (valueReq.currentTotal ?? 0) : valueReq.currentAmount).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">R$ {formatMoney((valueReq.proposedTotal != null ? (valueReq.currentTotal ?? 0) : valueReq.currentAmount))}</span>
                     <span className="text-slate-400 dark:text-[#B4B0D8]"> → </span>
-                    <span className="text-slate-800 dark:text-[#EDE9E3]">R$ {(valueReq.proposedTotal ?? valueReq.proposedAmount).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="text-slate-800 dark:text-[#EDE9E3]">R$ {formatMoney((valueReq.proposedTotal ?? valueReq.proposedAmount))}</span>
                   </p>
                 </div>
                 <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
                   {valueReq.proposedTotal != null
-                    ? `Muda o total da compra. A parte de ${senderName.split(' ')[0]} vai de R$ ${valueReq.currentAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} para R$ ${valueReq.proposedAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`
+                    ? `Muda o total da compra. A parte de ${senderName.split(' ')[0]} vai de R$ ${formatMoney(valueReq.currentAmount)} para R$ ${formatMoney(valueReq.proposedAmount)}.`
                     : `Muda só a parte de ${senderName.split(' ')[0]}.`}
                 </p>
                 {valueReq.note && n.type === 'value_change_request' && (
@@ -5603,7 +5599,7 @@ export default function App() {
                   </p>
                 </div>
                 <p className="font-heading font-medium text-base tracking-tight text-slate-800 dark:text-[#EDE9E3] whitespace-nowrap shrink-0">
-                  R$ {tx.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  R$ {formatMoney(tx.amount)}
                 </p>
               </div>
             ) : n.body ? (
@@ -5927,7 +5923,7 @@ export default function App() {
                   <Input
                     className="rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] h-12 pl-12 text-lg font-medium focus:bg-white dark:focus:bg-[#312E68] focus:ring-2 focus:ring-primary/20 transition-all"
                     inputMode="decimal"
-                    value={confirmAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    value={formatMoney(confirmAmount)}
                     onChange={(e) => setConfirmAmount(parseCurrency(maskCurrency(e.target.value)))}
                     onKeyDown={(e) => { if (e.key === '=') { e.preventDefault(); setCalcTarget('confirm'); } }}
                   />
@@ -6156,7 +6152,7 @@ export default function App() {
                         open={calcTarget === 'amountMobile'}
                         onOpenChange={(o) => setCalcTarget(o ? 'amountMobile' : null)}
                         initial={parseCurrency(amountInput)}
-                        onApply={(v) => setAmountInput(maskCurrency(String(Math.round(v * 100))))}
+                        onApply={(v) => setAmountInput(maskCurrency(String(toCents(v))))}
                         triggerVariant="key"
                       />
                     </div>
@@ -6322,7 +6318,7 @@ export default function App() {
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs font-normal text-slate-700 dark:text-[#EDEAF9] truncate">Vinculado a: {linked.description}</p>
-                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">R$ {linked.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                            <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">R$ {formatMoney(linked.amount)}</p>
                           </div>
                         </div>
                         <ChevronRight size={16} className="text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
@@ -6480,7 +6476,7 @@ export default function App() {
                       </div>
                       <span className="flex-1 min-w-0">
                         <span className="block font-medium text-slate-700 dark:text-[#EDEAF9] text-sm truncate tracking-tight">{cat.name}</span>
-                        {!!cat.monthlyBudget && <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Orçamento R$ {cat.monthlyBudget.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mês</span>}
+                        {!!cat.monthlyBudget && <span className="block text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Orçamento R$ {formatMoney(cat.monthlyBudget)}/mês</span>}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -6490,7 +6486,7 @@ export default function App() {
                             setNewCategoryName(cat.name);
                             setNewCategoryColor(cat.color);
                             setNewCategoryIcon(cat.icon);
-                            setNewCategoryBudget(cat.monthlyBudget ? maskCurrency(String(Math.round(cat.monthlyBudget * 100))) : '');
+                            setNewCategoryBudget(cat.monthlyBudget ? maskCurrency(String(toCents(cat.monthlyBudget))) : '');
                             setShowEmojiPicker(false);
                             categoriesScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
@@ -6596,7 +6592,7 @@ export default function App() {
                     open={calcTarget === 'amount'}
                     onOpenChange={(o) => setCalcTarget(o ? 'amount' : null)}
                     initial={parseCurrency(amountInput)}
-                    onApply={(v) => setAmountInput(maskCurrency(String(Math.round(v * 100))))}
+                    onApply={(v) => setAmountInput(maskCurrency(String(toCents(v))))}
                     triggerClassName="self-center"
                   />
                 </div>
@@ -6857,6 +6853,175 @@ export default function App() {
               const iOwe = t.type !== 'income';
               const owner = people.find(pp => pp.id === t.payerPayee);
               const ownerName = owner?.name.split(' ')[0] || 'essa pessoa';
+
+              // Tela de pedido de alteração de valor (troca o conteúdo do modal; "Voltar" retorna aos detalhes).
+              if (valueRequestOpen && t.status !== 'actual' && !t.sharedPaidAt) {
+                const money = formatBRL;
+                const total = t.sharedTotal ?? null;
+                const proposal = computeValueRequest(t);
+                const baseValue = valueRequestMode === 'total' ? total ?? 0 : valueRequestMode === 'percent' ? (total ? (t.amount / total) * 100 : 0) : t.amount;
+                const applyFactor = (factor: number) => {
+                  const next = baseValue * factor;
+                  setValueRequestAmount(valueRequestMode === 'percent' ? maskPercentage(String(toCents(next))) : maskCurrency(String(toCents(next))));
+                };
+                const delta = proposal ? round2(proposal.share - t.amount) : 0;
+                const deltaPct = proposal && t.amount > 0 ? (proposal.share - t.amount) / t.amount : 0;
+                const modes = [
+                  ['share', 'Minha parte', `Hoje ${money(t.amount)}`],
+                  ['percent', 'Percentual', total ? `Hoje ${formatPercent(t.amount / total)}` : ''],
+                  ['total', 'Total da compra', total ? `Hoje ${money(total)}` : '']
+                ] as const;
+                const reasons = ['Não consumi tudo', 'Valor errado', 'Divisão diferente', 'Combinamos outro valor'];
+                return (
+                  <div className="p-7 pb-8 space-y-5 max-h-[88dvh] overflow-y-auto">
+                    <DialogHeader className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setValueRequestOpen(false)}
+                        className="-ml-2 mb-1 h-8 pl-1.5 pr-3 rounded-full flex items-center gap-1 text-xs font-medium text-primary hover:bg-primary/10 w-fit active:scale-95 transition-all"
+                      >
+                        <ChevronLeft size={16} strokeWidth={2.5} /> Voltar
+                      </button>
+                      <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Solicitar alteração</DialogTitle>
+                      <DialogDescription className="text-xs leading-relaxed">
+                        {t.description.split(' · ')[0]} · {format(parseISO(t.date), 'dd/MM/yyyy')}. {ownerName} recebe o pedido e escolhe se aceita{t.installments || t.seriesId ? ' (vale só para este mês)' : ''}.
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    {total ? (
+                      <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="O que alterar">
+                        {modes.map(([mode, label, hint]) => {
+                          const active = valueRequestMode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => switchValueRequestMode(t, mode)}
+                              className={cn(
+                                "rounded-2xl px-2 py-2.5 text-center transition-all active:scale-95",
+                                active ? "bg-primary text-white shadow-soft" : "bg-white dark:bg-[#312E68] text-slate-500 dark:text-[#D8D5F2]"
+                              )}
+                            >
+                              <span className="block text-xs font-medium leading-tight">{label}</span>
+                              <span className={cn("block text-[10px] font-normal mt-0.5 tabular-nums", active ? "text-white/75" : "text-slate-400 dark:text-[#B4B0D8]")}>{hint}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+
+                    <div className="rounded-[1.75rem] bg-white dark:bg-[#312E68] px-5 pt-4 pb-4 space-y-3">
+                      <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] tracking-wider text-center">
+                        {valueRequestMode === 'percent' ? 'Quanto % da compra deveria ser seu' : valueRequestMode === 'total' ? 'Novo valor total da compra' : 'Novo valor da sua parte'}
+                      </p>
+                      <div className="flex items-baseline justify-center gap-2">
+                        <span className="text-lg font-medium text-slate-400 dark:text-[#B4B0D8]">{valueRequestMode === 'percent' ? '%' : 'R$'}</span>
+                        <input
+                          autoFocus
+                          inputMode="numeric"
+                          aria-label="Novo valor"
+                          placeholder="0,00"
+                          className="w-full max-w-[11rem] bg-transparent border-none outline-none text-center font-heading font-medium tracking-tighter text-4xl text-slate-800 dark:text-[#EDE9E3] tabular-nums placeholder:text-slate-300"
+                          value={valueRequestAmount}
+                          onChange={(e) => setValueRequestAmount(e.target.value.replace(/\D/g, '') ? (valueRequestMode === 'percent' ? maskPercentage(e.target.value) : maskCurrency(e.target.value)) : '')}
+                          onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-center gap-2 flex-wrap">
+                        {([['Metade', 0.5], ['−10%', 0.9], ['+10%', 1.1]] as const).map(([label, factor]) => (
+                          <button key={label} type="button" onClick={() => applyFactor(factor)} className="h-8 px-3.5 rounded-full bg-slate-50 dark:bg-[#3B3874] text-xs font-medium text-slate-500 dark:text-[#D8D5F2] active:scale-95 transition-all">
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-2.5" aria-live="polite">
+                      {proposal ? (
+                        <>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Sua parte</span>
+                            <span className="text-sm font-medium tabular-nums text-slate-700 dark:text-[#EDEAF9] flex items-center gap-2">
+                              <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">{money(t.amount)}</span>
+                              <span className="text-slate-300 dark:text-[#7E7AB0]">→</span>
+                              <span>{money(proposal.share)}</span>
+                            </span>
+                          </div>
+                          {total && (
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Total da compra</span>
+                              <span className="text-sm font-medium tabular-nums text-slate-700 dark:text-[#EDEAF9]">
+                                {proposal.total !== null ? <>{money(total)} <span className="text-slate-300 dark:text-[#7E7AB0]">→</span> {money(proposal.total)}</> : money(total)}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-[#46427F]">
+                            <span className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Diferença para você</span>
+                            {delta === 0 ? (
+                              <span className="text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">nenhuma</span>
+                            ) : (
+                              <span className={cn("text-sm font-medium tabular-nums", (delta < 0) === (t.type !== 'income') ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>
+                                {delta > 0 ? '+' : '−'}{money(Math.abs(delta))} <span className="text-[11px] font-normal">({delta > 0 ? '+' : '−'}{formatPercent(Math.abs(deltaPct))})</span>
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] text-center py-1">Digite o novo valor para ver como fica.</p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Motivo (opcional)</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {reasons.map(r => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setValueRequestNote(valueRequestNote === r ? '' : r)}
+                            className={cn(
+                              "h-8 px-3 rounded-full text-xs font-medium transition-all active:scale-95",
+                              valueRequestNote === r ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "bg-white dark:bg-[#312E68] text-slate-500 dark:text-[#D8D5F2]"
+                            )}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                      <Input
+                        placeholder="Ou escreva o motivo"
+                        maxLength={140}
+                        className="h-11 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-4 shadow-sm"
+                        value={valueRequestNote}
+                        onChange={(e) => setValueRequestNote(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
+                      />
+                    </div>
+
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={valueRequestBusy}
+                        onClick={() => setValueRequestOpen(false)}
+                        className="flex-1 h-12 rounded-full bg-secondary text-secondary-foreground text-sm font-medium disabled:opacity-50 active:scale-95 transition-all"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={valueRequestBusy || !proposal || (delta === 0 && proposal.total === null)}
+                        onClick={() => submitValueRequest(t)}
+                        className="flex-[1.4] h-12 rounded-full bg-primary text-white text-sm font-medium disabled:opacity-40 active:scale-95 transition-all"
+                      >
+                        {valueRequestBusy ? 'Enviando…' : 'Enviar pedido'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div className="p-7 space-y-5">
                   <DialogHeader>
@@ -6867,7 +7032,7 @@ export default function App() {
                     <span className={cn("text-sm font-medium", iOwe ? "text-rose-500 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}>
                       {iOwe ? `Você deve a ${ownerName}` : `${ownerName} te deve`}
                     </span>
-                    <span className="font-heading font-medium text-lg text-slate-800 dark:text-[#EDE9E3]">R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="font-heading font-medium text-lg text-slate-800 dark:text-[#EDE9E3]">R$ {formatMoney(t.amount)}</span>
                   </div>
                   {(() => {
                     const chosen = t.sharedKey ? sharedCats[t.sharedKey] : undefined;
@@ -6908,7 +7073,7 @@ export default function App() {
                     const mine = valueRequests.filter(r => r.transactionId === realId && r.requesterId === user?.id);
                     const pendingReq = mine.find(r => r.status === 'pending');
                     const lastReq = mine[0];
-                    const money = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    const money = formatBRL;
                     if (pendingReq) {
                       return (
                         <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-3">
@@ -6938,95 +7103,18 @@ export default function App() {
                     if (t.status === 'actual' || t.sharedPaidAt) return null;
                     return (
                       <div className="space-y-3">
-                        {lastReq?.status === 'rejected' && !valueRequestOpen && (
+                        {lastReq?.status === 'rejected' && (
                           <p className="text-xs font-normal text-rose-500 dark:text-rose-400 text-center leading-relaxed">
                             {ownerName} recusou seu pedido{lastReq.proposedTotal != null ? ` de total de ${money(lastReq.proposedTotal)}` : ` de ${money(lastReq.proposedAmount)}`}. O valor continua {money(lastReq.proposedTotal != null ? (lastReq.currentTotal ?? lastReq.currentAmount) : lastReq.currentAmount)}.
                           </p>
                         )}
-                        {valueRequestOpen ? (
-                          <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-3">
-                            <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">O que você quer alterar?</p>
-                            {t.sharedTotal ? (
-                              <div className="flex gap-1 rounded-full bg-slate-50 dark:bg-[#3B3874] p-1">
-                                {([['share', 'Minha parte'], ['percent', 'Percentual'], ['total', 'Total da compra']] as const).map(([mode, label]) => (
-                                  <button
-                                    key={mode}
-                                    type="button"
-                                    onClick={() => switchValueRequestMode(t, mode)}
-                                    className={cn(
-                                      "flex-1 h-9 rounded-full text-xs font-medium transition-all",
-                                      valueRequestMode === mode ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
-                                    )}
-                                  >
-                                    {label}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
-                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1">
-                              {valueRequestMode === 'percent' ? `Quanto % de ${money(t.sharedTotal ?? 0)} deveria ser seu` : valueRequestMode === 'total' ? `Novo valor total da compra (hoje ${money(t.sharedTotal ?? 0)})` : `Novo valor da sua parte (hoje ${money(t.amount)})`}
-                            </p>
-                            <div className="relative">
-                              <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">{valueRequestMode === 'percent' ? '%' : 'R$'}</span>
-                              <Input
-                                autoFocus
-                                inputMode="numeric"
-                                placeholder="0,00"
-                                className="h-12 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-medium text-lg pl-12 pr-5 tabular-nums"
-                                value={valueRequestAmount}
-                                onChange={(e) => setValueRequestAmount(e.target.value.replace(/\D/g, '') ? (valueRequestMode === 'percent' ? maskPercentage(e.target.value) : maskCurrency(e.target.value)) : '')}
-                                onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
-                              />
-                            </div>
-                            {(() => {
-                              const proposal = computeValueRequest(t);
-                              if (!proposal) return null;
-                              const pct = t.sharedTotal ? (proposal.share / (proposal.total ?? t.sharedTotal)) * 100 : null;
-                              return (
-                                <p className="text-xs font-medium text-primary ml-1 tabular-nums">
-                                  Sua parte ficaria {money(proposal.share)}{pct !== null ? ` (${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${proposal.total !== null ? `de ${money(proposal.total)}` : 'da compra'})` : ''}
-                                </p>
-                              );
-                            })()}
-                            <Input
-                              placeholder="Motivo (opcional). Ex: não consumi o item X"
-                              maxLength={140}
-                              className="h-11 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-normal text-sm px-4"
-                              value={valueRequestNote}
-                              onChange={(e) => setValueRequestNote(e.target.value)}
-                              onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
-                            />
-                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
-                              {ownerName} recebe o pedido e escolhe se aceita. O valor só muda se ele(a) aceitar{t.installments || t.seriesId ? ', e vale só para este mês' : ''}.
-                            </p>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={valueRequestBusy}
-                                onClick={() => { setValueRequestOpen(false); setValueRequestAmount(''); setValueRequestNote(''); }}
-                                className="flex-1 h-11 rounded-full bg-secondary text-secondary-foreground text-sm font-medium disabled:opacity-50 active:scale-95 transition-all"
-                              >
-                                Cancelar
-                              </button>
-                              <button
-                                type="button"
-                                disabled={valueRequestBusy || !computeValueRequest(t)}
-                                onClick={() => submitValueRequest(t)}
-                                className="flex-1 h-11 rounded-full bg-primary text-white text-sm font-medium disabled:opacity-40 active:scale-95 transition-all"
-                              >
-                                {valueRequestBusy ? 'Enviando…' : 'Enviar pedido'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => { setValueRequestMode('share'); setValueRequestAmount(maskCurrency(String(Math.round(t.amount * 100)))); setValueRequestNote(''); setValueRequestOpen(true); }}
-                            className="w-full h-12 rounded-full bg-white dark:bg-[#312E68] text-primary text-sm font-medium flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all"
-                          >
-                            <Pencil size={14} strokeWidth={2.5} /> Solicitar alteração de valor
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => { setValueRequestMode('share'); setValueRequestAmount(maskCurrency(String(toCents(t.amount)))); setValueRequestNote(''); setValueRequestOpen(true); }}
+                          className="w-full h-12 rounded-full bg-white dark:bg-[#312E68] text-primary text-sm font-medium flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all"
+                        >
+                          <Pencil size={14} strokeWidth={2.5} /> Solicitar alteração de valor
+                        </button>
                       </div>
                     );
                   })()}
@@ -7120,7 +7208,7 @@ export default function App() {
                     icon: <span className="text-base">{categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON}</span>,
                     title: t.description.replace(/^Pagamento Fatura\b/, 'Fatura').split(' · ')[0],
                     sub: `${format(parseISO(t.date), 'dd/MM/yyyy')} · ${t.category}${t.status === 'planned' ? ' · previsto' : ''}`,
-                    right: `${t.type === 'income' ? '+' : '-'} R$ ${t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                    right: `${t.type === 'income' ? '+' : '-'} R$ ${formatMoney(t.amount)}`,
                     tone: t.type === 'income' ? 'text-emerald-500' : 'text-rose-400',
                     run: () => { setCurrentDate(startOfMonth(getTransactionEffectiveMonth(t))); handleTransactionClick(t); }
                   }));
@@ -7363,11 +7451,11 @@ export default function App() {
             {settleConfirm && (() => {
               const { person, month, charges } = settleConfirm;
               const firstName = person.name.split(' ')[0];
-              const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              const brl = formatBRL;
               const toReceive = charges.pending.filter(t => !t.id.startsWith('person-bill-') && !t.id.startsWith('shared-'));
               const toPay = charges.payablePending.filter(t => !t.id.startsWith('shared-'));
               const toSignal = [...charges.pending, ...charges.payablePending].filter(t => t.id.startsWith('shared-') && t.type !== 'income');
-              const sum = (list: Transaction[]) => list.reduce((acc, t) => acc + t.amount, 0);
+              const sum = (list: Transaction[]) => sumMoney(list, t => t.amount);
               const included = (list: Transaction[]) => list.filter(t => !settleExcluded.includes(t.id));
               const toggleExcluded = (id: string) => setSettleExcluded(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
               const group = (title: string, hint: string, list: Transaction[], tone: string) => list.length > 0 && (
@@ -7397,7 +7485,7 @@ export default function App() {
               // Acerto do mês só com o que está marcado: o que você recebe menos o que você paga.
               const receiveTotal = sum(included(toReceive));
               const payTotal = sum(included(toPay)) + sum(included(toSignal));
-              const net = Math.round((receiveTotal - payTotal) * 100) / 100;
+              const net = round2(receiveTotal - payTotal);
               return (
                 <>
                   <div className="p-6 pb-3 pr-14 shrink-0">
@@ -7971,7 +8059,7 @@ export default function App() {
                   <h1 className="text-3xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">Balanço do mês</h1>
                   <div className="flex items-center gap-3 mt-1 flex-wrap">
                     {(() => {
-                      const [intPart, decPart] = Math.abs(homeBalance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
+                      const [intPart, decPart] = formatMoney(Math.abs(homeBalance)).split(',');
                       return (
                         <p className="text-4xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
                           {homeBalance < 0 && '-'}R$ {intPart}<span className="text-slate-300 dark:text-[#8985B8]">,{decPart}</span>
@@ -8001,8 +8089,8 @@ export default function App() {
 
                 <div className="grid grid-cols-2 gap-3 lg:col-span-7 lg:gap-4 lg:order-3 lg:self-end">
                   {(() => {
-                    const [ii, id] = homeIncome.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
-                    const [ei, ed] = homeExpense.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
+                    const [ii, id] = formatMoney(homeIncome).split(',');
+                    const [ei, ed] = formatMoney(homeExpense).split(',');
                     return (
                       <>
                         <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4 lg:p-6">
@@ -8053,7 +8141,7 @@ export default function App() {
                                 </span>
                                 {debt !== 0 && (
                                   <span className={cn("absolute left-1/2 -translate-x-1/2 -bottom-2 whitespace-nowrap rounded-full text-white text-[9px] font-medium leading-none px-1.5 py-[3px] tabular-nums shadow-soft", debt > 0 ? "bg-emerald-500" : "bg-rose-500")}>
-                                    {debt < 0 ? '-' : ''}R$ {Math.abs(debt).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                                    {formatBRL(debt)}
                                   </span>
                                 )}
                               </span>
@@ -8104,10 +8192,10 @@ export default function App() {
 
                       {(() => {
                         const mk = format(currentDate, 'yyyy-MM');
-                        const total = savingsEntries.reduce((a, e) => a + (e.kind === 'withdraw' ? -e.amount : e.amount), 0);
-                        const monthNet = savingsEntries.filter(e => e.date.slice(0, 7) === mk).reduce((a, e) => a + (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0), 0);
-                        const monthYield = savingsEntries.filter(e => e.date.slice(0, 7) === mk && e.kind === 'yield').reduce((a, e) => a + e.amount, 0);
-                        const money = (v: number) => `${v < 0 ? '-' : ''}R$ ${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                        const total = sumMoney(savingsEntries, e => (e.kind === 'withdraw' ? -e.amount : e.amount));
+                        const monthNet = sumMoney(savingsEntries.filter(e => e.date.slice(0, 7) === mk), e => (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0));
+                        const monthYield = sumMoney(savingsEntries.filter(e => e.date.slice(0, 7) === mk && e.kind === 'yield'), e => e.amount);
+                        const money = formatBRL;
                         return (
                           <>
                           <div className="hidden lg:block lg:flex-1"><SavingsSummaryCard entries={savingsEntries} banks={savingsBanks} month={currentDate} onOpen={() => setActiveTab('poupanca')} /></div>
@@ -8146,18 +8234,18 @@ export default function App() {
                   title="Receitas confirmadas"
                   value={stats.incomeActual}
                   icon={<ArrowUpCircle />}
-                  subValue={stats.incomePlanned > 0 ? `+ R$ ${stats.incomePlanned.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} previstas` : undefined}
+                  subValue={stats.incomePlanned > 0 ? `+ R$ ${formatMoney(stats.incomePlanned)} previstas` : undefined}
                 />
                 <StatCard
                   title="Despesas confirmadas"
                   value={stats.expensesActual}
                   icon={<ArrowDownCircle />}
-                  subValue={stats.expensesPlanned > 0 ? `+ R$ ${stats.expensesPlanned.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} previstas` : undefined}
+                  subValue={stats.expensesPlanned > 0 ? `+ R$ ${formatMoney(stats.expensesPlanned)} previstas` : undefined}
                 />
                 <StatCard title="Saldo do mês" value={homeBalance} icon={<Wallet />} subValue={onlyCompleted ? 'Só concluídos' : 'Previsto, pago ou não'} />
                 <StatCard
                   title="Faturas em aberto"
-                  value={stats.cardTotals.reduce((acc, c) => acc + c.total, 0)}
+                  value={sumMoney(stats.cardTotals, c => c.total)}
                   icon={<CreditCard />}
                   subValue={cards.length > 0 ? `${cards.length} cartão(ões)` : undefined}
                 />
@@ -8182,7 +8270,7 @@ export default function App() {
                           <div className="min-w-0">
                             <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8]">Previsto para o fim de {format(currentDate, 'MMMM', { locale: ptBR })}</p>
                             <p className={cn("text-base font-heading font-medium tracking-tight tabular-nums", projected >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>
-                              {projected < 0 ? '-' : ''}R$ {Math.abs(projected).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {projected < 0 ? '-' : ''}R$ {formatMoney(Math.abs(projected))}
                             </p>
                           </div>
                         </div>
@@ -8217,7 +8305,7 @@ export default function App() {
                         />
                         <YAxis hide />
                         <ReferenceLine x={evolutionData[3]?.name} stroke="#8A7FF5" strokeOpacity={0.35} strokeDasharray="3 3" />
-                        <Tooltip formatter={(v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} contentStyle={{ borderRadius: 16, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }} />
+                        <Tooltip formatter={(v: number) => `R$ ${formatMoney(v)}`} contentStyle={{ borderRadius: 16, border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }} />
                         <Area type="monotone" dataKey="receitas" name="Receitas" stroke="#37D6A3" strokeWidth={3} fill="url(#colorReceitas)" />
                         <Area type="monotone" dataKey="despesas" name="Despesas" stroke="#FF6F61" strokeWidth={3} fill="url(#colorDespesas)" />
                         <Line type="monotone" dataKey="saldo" name="Saldo" stroke="#8A7FF5" strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3, fill: '#8A7FF5', strokeWidth: 0 }} />
@@ -8237,7 +8325,7 @@ export default function App() {
                       // Barra segmentada (a divisão do mês num relance) + ranking em
                       // barras horizontais. Mesma regra do diagrama: as maiores categorias e uma só "Outras".
                       const grouped = groupCategories(chartData);
-                      const total = grouped.reduce((acc, c) => acc + c.value, 0);
+                      const total = sumMoney(grouped, c => c.value);
                       const groups = grouped.map((g, idx) => {
                         const cat = categories.find(cc => cc.name === g.name);
                         return g.isOther
@@ -8245,22 +8333,22 @@ export default function App() {
                           : { name: g.name, value: g.value, icon: cat?.icon || DEFAULT_CATEGORY_ICON, color: cat?.color || COLORS[idx % COLORS.length] };
                       });
                       const max = Math.max(1, ...groups.map(g => g.value));
-                      const pct = (v: number) => Math.round((v / total) * 100);
-                      const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                      const pct = (v: number) => formatPercent(v / total);
+                      const brl = formatBRL;
                       return (
                         <div className="space-y-4">
                           <div>
                             <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{brl(total)}</p>
                             <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">em despesas do mês · {chartData.length} {chartData.length === 1 ? 'categoria' : 'categorias'}</p>
                           </div>
-                          <div className="flex h-2.5 gap-[2px] rounded-full overflow-hidden" role="img" aria-label={groups.map(g => `${g.name} ${pct(g.value)}%`).join(', ')}>
+                          <div className="flex h-2.5 gap-[2px] rounded-full overflow-hidden" role="img" aria-label={groups.map(g => `${g.name} ${pct(g.value)}`).join(', ')}>
                             {groups.map(g => (
-                              <span key={g.name} title={`${g.name}: ${pct(g.value)}%`} style={{ width: `${(g.value / total) * 100}%`, backgroundColor: g.color }} />
+                              <span key={g.name} title={`${g.name}: ${pct(g.value)}`} style={{ width: `${(g.value / total) * 100}%`, backgroundColor: g.color }} />
                             ))}
                           </div>
                           <div className="space-y-1.5 lg:space-y-1">
                             {groups.map(g => (
-                              <div key={g.name} className="flex items-center gap-3" title={`${g.name}: ${brl(g.value)} (${pct(g.value)}%)`}>
+                              <div key={g.name} className="flex items-center gap-3" title={`${g.name}: ${brl(g.value)} (${pct(g.value)})`}>
                                 <div className="relative flex-1 min-w-0 h-9 lg:h-7 rounded-xl bg-slate-50 dark:bg-[#3B3874] overflow-hidden">
                                   <div
                                     className="absolute inset-y-0 left-0 rounded-xl"
@@ -8273,7 +8361,7 @@ export default function App() {
                                 </div>
                                 <div className="text-right shrink-0 w-20">
                                   <p className="text-xs font-medium text-slate-800 dark:text-[#EDE9E3] tabular-nums">{brl(g.value)}</p>
-                                  <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] tabular-nums">{pct(g.value)}%</p>
+                                  <p className="text-[10px] font-normal text-slate-400 dark:text-[#B4B0D8] tabular-nums">{pct(g.value)}</p>
                                 </div>
                               </div>
                             ))}
@@ -8308,15 +8396,15 @@ export default function App() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{category.icon} {category.name}</span>
                             <span className={cn("text-[11px] font-medium shrink-0", pct >= 1 ? "text-rose-500 dark:text-rose-400" : pct >= 0.8 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-[#B4B0D8]")}>
-                              {Math.round(pct * 100)}%
+                              {formatPercent(pct)}
                             </span>
                           </div>
                           <div className="h-2 rounded-full bg-slate-100 dark:bg-[#3B3874] overflow-hidden">
                             <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                           </div>
                           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
-                            R$ {spent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} de R$ {budget.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            {' · '}{left >= 0 ? `restam R$ ${left.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `passou R$ ${(-left).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                            R$ {formatMoney(spent)} de R$ {formatMoney(budget)}
+                            {' · '}{left >= 0 ? `restam R$ ${formatMoney(left)}` : `passou R$ ${formatMoney((-left))}`}
                           </p>
                         </div>
                       );
@@ -8542,7 +8630,7 @@ export default function App() {
                       "text-lg font-heading font-bold tracking-tighter",
                       activeTab === 'receitas' ? "text-emerald-500" : "text-rose-400"
                     )}>
-                      R$ {(activeTab === 'receitas' ? stats.incomeTotal : stats.expenseTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      R$ {formatMoney((activeTab === 'receitas' ? stats.incomeTotal : stats.expenseTotal))}
                     </p>
                   </div>
                   <div className="w-px h-8 bg-slate-100 dark:bg-[#46427F] mx-2" />
@@ -8552,7 +8640,7 @@ export default function App() {
                       "text-lg font-heading font-bold tracking-tighter",
                       activeTab === 'receitas' ? "text-emerald-500" : "text-rose-400"
                     )}>
-                      R$ {(activeTab === 'receitas' ? stats.incomePlanned : stats.expensesPlanned).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      R$ {formatMoney((activeTab === 'receitas' ? stats.incomePlanned : stats.expensesPlanned))}
                     </p>
                   </div>
                 </div>
@@ -8566,7 +8654,7 @@ export default function App() {
                       <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4">
                         <p className="text-sm font-normal text-emerald-600/70 dark:text-emerald-400/70 truncate">Receita</p>
                         {(() => {
-                          const [i, d] = (movStatusFilter === 'actual' ? stats.incomeActual : movStatusFilter === 'planned' ? stats.incomePlanned : stats.incomeTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
+                          const [i, d] = formatMoney((movStatusFilter === 'actual' ? stats.incomeActual : movStatusFilter === 'planned' ? stats.incomePlanned : stats.incomeTotal)).split(',');
                           return (
                             <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-emerald-600 dark:text-emerald-400", moneyFit(i, d))}>
                               R$ {i}<span className="opacity-50 font-normal">,{d}</span>
@@ -8577,7 +8665,7 @@ export default function App() {
                       <div className="bg-secondary dark:bg-[#312E68] shadow-soft rounded-xl p-4">
                         <p className="text-sm font-normal text-rose-500/70 dark:text-rose-400/70 truncate">Despesa</p>
                         {(() => {
-                          const [i, d] = (movStatusFilter === 'actual' ? stats.expensesActual : movStatusFilter === 'planned' ? stats.expensesPlanned : stats.expenseTotal).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
+                          const [i, d] = formatMoney((movStatusFilter === 'actual' ? stats.expensesActual : movStatusFilter === 'planned' ? stats.expensesPlanned : stats.expenseTotal)).split(',');
                           return (
                             <p className={cn("font-heading font-medium tracking-tighter whitespace-nowrap mt-1 text-rose-500 dark:text-rose-400", moneyFit(i, d))}>
                               R$ {i}<span className="opacity-50 font-normal">,{d}</span>
@@ -8653,9 +8741,9 @@ export default function App() {
                     .slice()
                     .sort((a, b) => a.date.localeCompare(b.date));
                   const today = startOfDay(new Date());
-                  const total = list.reduce((acc, t) => acc + t.amount, 0);
+                  const total = sumMoney(list, t => t.amount);
                   const overdue = list.filter(t => differenceInCalendarDays(parseISO(t.date), today) < 0);
-                  const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                  const brl = formatBRL;
                   const dueInfo = (t: Transaction) => {
                     const d = differenceInCalendarDays(parseISO(t.date), today);
                     if (d < 0) return { label: `Atrasado há ${-d} ${-d === 1 ? 'dia' : 'dias'}`, cls: "bg-rose-50 dark:bg-rose-500/10 text-rose-500 dark:text-rose-400" };
@@ -8754,10 +8842,10 @@ export default function App() {
               {/* Resumo lateral (só no computador) */}
               <aside className="hidden lg:block lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto scroll-quiet lg:pb-20 lg:px-3 lg:-mx-3 lg:pt-1 space-y-3">
                 {(() => {
-                  const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                  const brl = formatBRL;
                   const pay = movimentacoesLists.aPagar;
                   const receive = movimentacoesLists.aReceber;
-                  const sum = (list: Transaction[]) => list.reduce((acc, t) => acc + t.amount, 0);
+                  const sum = (list: Transaction[]) => sumMoney(list, t => t.amount);
                   const total = homeIncome + homeExpense;
                   const incomePct = total > 0 ? Math.round((homeIncome / total) * 100) : 50;
                   const listRow = (label: string, hint: string, value: number, count: number, icon: React.ReactNode, iconTone: string, valueTone: string, onClick: () => void, active: boolean) => (
@@ -8906,7 +8994,7 @@ export default function App() {
                                 "text-right font-bold font-heading tracking-tight pr-6",
                                 t.type === 'income' ? "text-emerald-500" : "text-rose-400"
                               )}>
-                                R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                R$ {formatMoney(t.amount)}
                               </TableCell>
                             </TableRow>
                           );
@@ -9102,7 +9190,7 @@ export default function App() {
                               <p className="text-white/90 font-mono text-lg tracking-widest lg:hidden">•••• •••• •••• ••••</p>
                               <div className="flex items-center justify-between">
                                 <span className="text-white/70 text-[10px] tracking-wider">Limite</span>
-                                <span className="text-white text-xs font-medium">R$ {card.limit.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}</span>
+                                <span className="text-white text-xs font-medium">{formatBRL(card.limit)}</span>
                               </div>
                               <div className="flex items-center justify-between">
                                 <span className="text-white/70 text-[10px] tracking-wider">Vencimento</span>
@@ -9153,7 +9241,7 @@ export default function App() {
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
-                      const billTotal = Math.max(0, Math.round(cardBillItems.reduce((acc, t) => acc + billAmount(t), 0) * 100) / 100);
+                      const billTotal = Math.max(0, round2(sumMoney(cardBillItems, t => billAmount(t))));
                       const billPaid = isCardBillPaid(activeCard.id, selectedBillDate);
                       return (
                         <>
@@ -9186,11 +9274,11 @@ export default function App() {
                                 setConfirmAmount(billTotal);
                                 setConfirmDate(format(new Date(), 'yyyy-MM-dd'));
                               };
-                              const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                              const paidAmount = transactions
+                              const brl = formatBRL;
+                              const paidAmount = sumMoney(transactions
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
-                                .reduce((acc, t) => acc + t.amount, 0);
-                              const diff = Math.round((paidAmount - billTotal) * 100) / 100;
+                                , t => t.amount);
+                              const diff = round2(paidAmount - billTotal);
                               const visibleItems = cardBillItems
                                 .filter(t => matchesQuery(cardSearchQuery, t.description, t.category, t.amount))
                                 .sort((a, b) => {
@@ -9471,7 +9559,7 @@ export default function App() {
                               </TableCell>
                               <TableCell className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2]">{person?.name || '—'}</TableCell>
                               <TableCell className="text-right font-bold font-heading tracking-tight text-rose-400 pr-6">
-                                R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                R$ {formatMoney(t.amount)}
                               </TableCell>
                             </TableRow>
                           );
@@ -9607,7 +9695,7 @@ export default function App() {
                                     </p>
                                   </div>
                                   <span className={cn("text-sm font-medium tabular-nums shrink-0 text-right", monthCharges.balance > 0 ? "text-emerald-500" : monthCharges.balance < 0 ? "text-rose-400" : "text-slate-300 dark:text-[#7E7AB0]")}>
-                                    {monthCharges.balance === 0 ? '—' : `R$ ${Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                                    {monthCharges.balance === 0 ? '—' : `R$ ${formatMoney(Math.abs(monthCharges.balance))}`}
                                   </span>
                                   {!person.temporary && (
                                     <button
@@ -9654,7 +9742,7 @@ export default function App() {
                               </div>
                               <div className="relative z-10 flex justify-center">
                                 <span className="px-3 py-1 rounded-full bg-white/25 text-white text-sm font-medium tabular-nums">
-                                  {monthCharges.balance < 0 ? '-' : ''}R$ {Math.abs(monthCharges.balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  {monthCharges.balance < 0 ? '-' : ''}R$ {formatMoney(Math.abs(monthCharges.balance))}
                                 </span>
                               </div>
                             </div>
@@ -9712,11 +9800,32 @@ export default function App() {
                       return (
                         <>
                           <div className="space-y-3">
-                            <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 tracking-widest">Evolução</p>
+                            <div className="flex items-center justify-between ml-2 mr-2">
+                              <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">Evolução</p>
+                              {personChargeHistory.some(p => p.open) && (
+                                <p className="flex items-center gap-1.5 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                                  <span className="w-2 h-2 rounded-full bg-amber-400" /> mês com algo em aberto
+                                </p>
+                              )}
+                            </div>
                             <div className="bg-card rounded-[1.75rem] shadow-soft p-5 pb-2 overflow-hidden">
                               <div ref={personChargeScrollRef} className="overflow-x-auto scrollbar-hide" style={{ scrollBehavior: 'smooth' }}>
-                                <ComposedChart key={`${activePerson.id}-${personChargeHistory.length}`} width={personChargeHistory.length * CHART_BAR_WIDTH} height={130} data={personChargeHistory}>
-                                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fontWeight: 500, fill: '#9C93BE' }} />
+                                <ComposedChart key={`${activePerson.id}-${personChargeHistory.length}`} width={personChargeHistory.length * CHART_BAR_WIDTH} height={146} data={personChargeHistory}>
+                                  <XAxis
+                                    dataKey="label"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    height={34}
+                                    tick={(props: any) => {
+                                      const entry = personChargeHistory[props.index];
+                                      return (
+                                        <g transform={`translate(${props.x},${props.y})`}>
+                                          <text x={0} y={0} dy={12} textAnchor="middle" fontSize={11} fontWeight={entry?.monthKey === selectedMonthKey ? 700 : 500} fill={entry?.monthKey === selectedMonthKey ? '#7A6FE0' : '#9C93BE'}>{props.payload.value}</text>
+                                          {entry?.open && <circle cx={0} cy={24} r={3} fill="#FBBF24" />}
+                                        </g>
+                                      );
+                                    }}
+                                  />
                                   <Bar
                                     dataKey="amount"
                                     radius={[8, 8, 8, 8]}
@@ -9734,19 +9843,20 @@ export default function App() {
 
                           {(() => {
                             const firstName = activePerson.name.split(' ')[0];
-                            const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                            const brl = formatBRL;
                             const hasAny = charges.items.length > 0 || charges.payableItems.length > 0;
                             const hasPending = charges.pending.length > 0 || charges.payablePending.length > 0;
-                            // Pendentes primeiro (são o que forma o saldo); os já quitados
-                            // ficam embaixo, marcados e esmaecidos.
-                            const renderList = (fullList: typeof charges.items, owedToMe: boolean) => {
+                            // Em cima só o que ainda está em aberto (é o que forma o saldo), das
+                            // duas direções; tudo o que já foi recebido/pago vai junto no fim,
+                            // marcado e esmaecido.
+                            const sortAndFilter = (fullList: typeof charges.items) => {
                               const sign = personSortDir === 'asc' ? 1 : -1;
-                              const list = fullList
+                              return fullList
                                 .filter(t => matchesQuery(personSearchQuery, t.description, t.category, t.amount))
                                 .slice()
                                 .sort((a, b) => sign * (personSortBy === 'amount' ? a.amount - b.amount : a.date.localeCompare(b.date)));
-                              const pendingList = list.filter(t => t.status !== 'actual');
-                              const doneList = list.filter(t => t.status === 'actual');
+                            };
+                            const renderRows = (list: typeof charges.items, owedToMe: boolean) => {
                               const row = (t: typeof list[number]) => (
                                 <div key={t.id} className={cn("relative", t.status === 'actual' && "opacity-60")}>
                                   <TransactionItem
@@ -9764,18 +9874,15 @@ export default function App() {
                                   />
                                 </div>
                               );
-                              return (
-                                <div className="space-y-2">
-                                  {pendingList.map(row)}
-                                  {doneList.length > 0 && (
-                                    <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] ml-2 pt-2">
-                                      Já {owedToMe ? 'recebido' : 'pago'} · {doneList.length} {doneList.length === 1 ? 'item' : 'itens'} (fora do saldo)
-                                    </p>
-                                  )}
-                                  {doneList.map(row)}
-                                </div>
-                              );
+                              return <div className="space-y-2">{list.map(row)}</div>;
                             };
+                            const receivableList = sortAndFilter(charges.items);
+                            const payableList = sortAndFilter(charges.payableItems);
+                            const openReceivable = receivableList.filter(t => t.status !== 'actual');
+                            const openPayable = payableList.filter(t => t.status !== 'actual');
+                            const doneReceivable = receivableList.filter(t => t.status === 'actual');
+                            const donePayable = payableList.filter(t => t.status === 'actual');
+                            const doneCount = doneReceivable.length + donePayable.length;
                             return (
                               <div className="space-y-5">
                                 <div className="bg-card rounded-[1.75rem] shadow-soft p-5 space-y-3 lg:space-y-0 lg:rounded-[1.1rem] lg:py-3 lg:px-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
@@ -9860,17 +9967,41 @@ export default function App() {
                                   </div>
                                 )}
 
-                                {charges.items.length > 0 && (
+                                {openReceivable.length > 0 && (
                                   <div className="space-y-3">
                                     <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">{firstName} te deve</p>
-                                    {renderList(charges.items, true)}
+                                    {renderRows(openReceivable, true)}
                                   </div>
                                 )}
 
-                                {charges.payableItems.length > 0 && (
+                                {openPayable.length > 0 && (
                                   <div className="space-y-3">
                                     <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">Você deve a {firstName}</p>
-                                    {renderList(charges.payableItems, false)}
+                                    {renderRows(openPayable, false)}
+                                  </div>
+                                )}
+
+                                {hasAny && openReceivable.length === 0 && openPayable.length === 0 && doneCount > 0 && !personSearchQuery && (
+                                  <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8] text-center py-2">Nada em aberto neste mês.</p>
+                                )}
+
+                                {doneCount > 0 && (
+                                  <div className="space-y-3">
+                                    <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">
+                                      Já quitado · {doneCount} {doneCount === 1 ? 'item' : 'itens'} (fora do saldo)
+                                    </p>
+                                    {doneReceivable.length > 0 && (
+                                      <div className="space-y-2">
+                                        {donePayable.length > 0 && <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] ml-2">{firstName} te pagou</p>}
+                                        {renderRows(doneReceivable, true)}
+                                      </div>
+                                    )}
+                                    {donePayable.length > 0 && (
+                                      <div className="space-y-2">
+                                        {doneReceivable.length > 0 && <p className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] ml-2">Você pagou a {firstName}</p>}
+                                        {renderRows(donePayable, false)}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -10026,7 +10157,7 @@ export default function App() {
                             charges.pendingTotal > 0 ? "text-rose-400" : "text-emerald-500"
                           )}>
                             {charges.pendingTotal > 0
-                              ? `Deve R$ ${charges.pendingTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              ? `Deve R$ ${formatMoney(charges.pendingTotal)}`
                               : 'Sem pendências'}
                           </p>
                         </div>
@@ -10067,11 +10198,11 @@ export default function App() {
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8]">Total do mês</p>
                       <p className={cn("text-3xl font-heading font-medium tracking-tighter", charges.pendingTotal > 0 ? "text-rose-400" : "text-emerald-500")}>
-                        R$ {charges.pendingTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        R$ {formatMoney(charges.pendingTotal)}
                       </p>
                       {charges.paidTotal > 0 && (
                         <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
-                          + R$ {charges.paidTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} já confirmado
+                          + R$ {formatMoney(charges.paidTotal)} já confirmado
                         </p>
                       )}
                     </div>
@@ -10094,7 +10225,7 @@ export default function App() {
                               {t.status === 'actual' ? 'Pago' : 'Pendente'}
                             </Badge>
                             <p className="text-base font-heading font-medium tracking-tighter text-rose-400 whitespace-nowrap">
-                              R$ {t.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              R$ {formatMoney(t.amount)}
                             </p>
                           </div>
                         </div>
@@ -10543,7 +10674,7 @@ function BatchEntryDialog({
     const n = parseFloat(normalized);
     return isNaN(n) ? 0 : Math.abs(n);
   };
-  const brl = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const brl = formatMoney;
   // Máscara ao digitar: os dígitos entram pelos centavos e "." e "," aparecem sozinhos
   // (1 → 0,01 · 1250 → 12,50 · 123456 → 1.234,56). Se houver uma conta (+ − × ÷), deixa como está.
   const maskAmount = (raw: string) => {
@@ -10671,9 +10802,9 @@ function BatchEntryDialog({
 
   const filled = rows.filter(isFilled);
   const signed = (r: BatchRow) => (r.type === 'income' ? 1 : -1) * parseAmount(r.amount);
-  const incomeTotal = filled.filter(r => r.type === 'income').reduce((acc, r) => acc + parseAmount(r.amount), 0);
-  const expenseTotal = filled.filter(r => r.type === 'expense').reduce((acc, r) => acc + parseAmount(r.amount), 0);
-  const total = filled.reduce((acc, r) => acc + signed(r), 0);
+  const incomeTotal = sumMoney(filled.filter(r => r.type === 'income'), r => parseAmount(r.amount));
+  const expenseTotal = sumMoney(filled.filter(r => r.type === 'expense'), r => parseAmount(r.amount));
+  const total = sumMoney(filled, r => signed(r));
 
   const save = async () => {
     setError('');
@@ -10934,7 +11065,7 @@ function MobileNavItem({ active, onClick, icon }: { active: boolean, onClick: ()
 }
 
 function StatCard({ title, value, icon, trend, subValue }: { title: string, value: number, icon: React.ReactNode, trend?: 'up' | 'down', subValue?: string }) {
-  const [intPart, decPart] = value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(',');
+  const [intPart, decPart] = formatMoney(value).split(',');
   return (
     <ShadcnCard className="border-none shadow-soft hover:shadow-deep transition-all duration-500 rounded-[1.75rem] group bg-white dark:bg-[#312E68] overflow-hidden relative">
       <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-125 duration-700"></div>
@@ -11202,7 +11333,7 @@ function TransactionItem({
             "font-heading font-medium tracking-tighter whitespace-nowrap text-base",
             transaction.type === 'income' || isCardRefund(transaction) ? "text-emerald-500" : "text-rose-400"
           )}>
-            {isCardRefund(transaction) ? '−' : ''}R$ {transaction.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {isCardRefund(transaction) ? '−' : ''}R$ {formatMoney(transaction.amount)}
           </p>
           {isDesktop && canConfirm && (asking ? (
             <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>

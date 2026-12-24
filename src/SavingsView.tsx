@@ -5,6 +5,7 @@ import { ArrowDownCircle, ArrowUpCircle, Landmark, Pencil, PiggyBank, Plus, Tren
 import { Area, AreaChart, ComposedChart, Line, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useTransientTooltip } from './useTransientTooltip';
 import { cn } from '@/lib/utils';
+import { round2, sumMoney, formatBRL, formatCompact } from './format';
 
 export type SavingsEntry = {
   id: string;
@@ -25,12 +26,8 @@ export const BANK_COLORS = ['#8A05BE', '#FF7A00', '#EC0000', '#0B5FFF', '#00A859
 const signed = (e: SavingsEntry) => (e.kind === 'withdraw' ? -e.amount : e.amount);
 /** Só o que você colocou/tirou do bolso (rendimento não entra). */
 const saved = (e: SavingsEntry) => (e.kind === 'deposit' ? e.amount : e.kind === 'withdraw' ? -e.amount : 0);
-const brl = (v: number) => `${v < 0 ? '-' : ''}R$ ${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const brlShort = (v: number) => {
-  const a = Math.abs(v);
-  const s = a >= 1000 ? `${(a / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : a.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-  return `${v < 0 ? '-' : ''}${s}`;
-};
+const brl = formatBRL;
+const brlShort = (v: number) => `${v < 0 ? '-' : ''}${formatCompact(v)}`;
 
 /** Pop-up dos gráficos de evolução: nome do mês e os valores, em vez de nomes técnicos das séries. */
 function SavingsTip({ active, payload }: { active?: boolean; payload?: Array<{ payload: { monthDate: Date; net: number; yield: number; balance: number; principal: number } }> }) {
@@ -41,7 +38,7 @@ function SavingsTip({ active, payload }: { active?: boolean; payload?: Array<{ p
   const rows: Array<[string, number, string]> = [
     ['Total acumulado', p.balance, 'text-emerald-600 dark:text-emerald-400'],
     ['Do seu bolso', p.principal, 'text-primary'],
-    ['Rendimento acumulado', Math.round((p.balance - p.principal) * 100) / 100, 'text-amber-600 dark:text-amber-400'],
+    ['Rendimento acumulado', round2(p.balance - p.principal), 'text-amber-600 dark:text-amber-400'],
   ];
   return (
     <div className="rounded-xl bg-white dark:bg-[#3B3874] shadow-[0_8px_24px_rgba(60,50,120,0.18)] px-3 py-2.5 text-xs min-w-[176px] pointer-events-none">
@@ -85,7 +82,7 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
     const abs = [...m.values()].map(o => Math.abs(o.dep - o.wd)).filter(v => v >= 1).sort((a, b) => a - b);
     const cap = Math.max(300, abs.length ? abs[Math.floor(abs.length * 0.9)] : 0);
     // Saldo no fim de cada ano (no ano atual, até hoje).
-    const balanceAt = (yr: number) => entries.filter(e => Number(e.date.slice(0, 4)) <= yr).reduce((a, e) => a + signed(e), 0);
+    const balanceAt = (yr: number) => sumMoney(entries.filter(e => Number(e.date.slice(0, 4)) <= yr), e => signed(e));
     return { m, y, years, cap, balanceAt, nowKey: format(now, 'yyyy-MM') };
   }, [entries, month]);
 
@@ -96,8 +93,7 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
   const focusDate = parseISO(`${focusKey}-01`);
   const compact = (v: number) => {
     const a = Math.abs(v);
-    const t = a >= 1000 ? `${(a / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}k` : a.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-    return `${v < 0 ? '−' : '+'}${t}`;
+    return `${v < 0 ? '−' : '+'}${formatCompact(a, 'k')}`;
   };
   const names = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   // Se houver anos demais para caber no celular, a grade rola e abre nos anos mais recentes.
@@ -108,7 +104,7 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
     const key = `${y}-${String(mi + 1).padStart(2, '0')}`;
     const future = key > info.nowKey;
     const o = info.m.get(key);
-    const v = o ? Math.round((o.dep - o.wd) * 100) / 100 : 0;
+    const v = o ? round2(o.dep - o.wd) : 0;
     const empty = Math.abs(v) < 1;
     const alpha = 0.2 + 0.7 * Math.min(1, Math.abs(v) / info.cap);
     const bg = future || empty ? undefined : v > 0 ? `rgba(30,190,140,${alpha})` : `rgba(244,63,94,${alpha})`;
@@ -263,8 +259,8 @@ export function SavingsView({
       net.set(k, (net.get(k) ?? 0) + saved(e));
       if (e.kind === 'yield') yld.set(k, (yld.get(k) ?? 0) + e.amount);
     });
-    const total = sorted.reduce((acc, e) => acc + signed(e), 0);
-    const totalYield = sorted.filter(e => e.kind === 'yield').reduce((acc, e) => acc + e.amount, 0);
+    const total = sumMoney(sorted, e => signed(e));
+    const totalYield = sumMoney(sorted.filter(e => e.kind === 'yield'), e => e.amount);
 
     const today = startOfMonth(new Date());
     const lastEntry = sorted.length ? startOfMonth(parseISO(sorted[sorted.length - 1].date)) : today;
@@ -274,9 +270,9 @@ export function SavingsView({
     const start = range === 0 ? startAll : subMonths(end, range - 1);
 
     // Saldo acumulado até o mês anterior ao início da janela.
-    let running = sorted.filter(e => e.date.slice(0, 7) < format(start, 'yyyy-MM')).reduce((acc, e) => acc + signed(e), 0);
+    let running = sumMoney(sorted.filter(e => e.date.slice(0, 7) < format(start, 'yyyy-MM')), e => signed(e));
     // Quanto saiu do seu bolso (guardado − retirado), sem o rendimento: a diferença para o saldo é o rendimento acumulado.
-    let principal = sorted.filter(e => e.date.slice(0, 7) < format(start, 'yyyy-MM')).reduce((acc, e) => acc + saved(e), 0);
+    let principal = sumMoney(sorted.filter(e => e.date.slice(0, 7) < format(start, 'yyyy-MM')), e => saved(e));
     const points: Array<{ key: string; label: string; monthDate: Date; net: number; yield: number; balance: number; principal: number }> = [];
     const n = differenceInCalendarMonths(end, start);
     const showYear = n > 11;
@@ -291,20 +287,20 @@ export function SavingsView({
         key,
         label: format(d, showYear ? "MMM yy" : 'MMM', { locale: ptBR }),
         monthDate: d, net: v, yield: y,
-        balance: Math.round(running * 100) / 100,
-        principal: Math.round(principal * 100) / 100,
+        balance: round2(running),
+        principal: round2(principal),
       });
     }
     const monthsSpan = sorted.length ? Math.max(1, differenceInCalendarMonths(today > lastEntry ? today : lastEntry, first) + 1) : 1;
-    const totalSaved = sorted.reduce((acc, e) => acc + saved(e), 0);
+    const totalSaved = sumMoney(sorted, e => saved(e));
     return { sorted, total, totalYield, points, average: totalSaved / monthsSpan, net, yld };
   }, [scoped, range, month]);
 
   const monthNet = data.net.get(monthKey) ?? 0;
   const monthYield = data.yld.get(monthKey) ?? 0;
   const monthEntries = data.sorted.filter(e => e.date.slice(0, 7) === monthKey).reverse();
-  const monthDeposits = monthEntries.filter(e => e.kind === 'deposit').reduce((a, e) => a + e.amount, 0);
-  const monthWithdrawals = monthEntries.filter(e => e.kind === 'withdraw').reduce((a, e) => a + e.amount, 0);
+  const monthDeposits = sumMoney(monthEntries.filter(e => e.kind === 'deposit'), e => e.amount);
+  const monthWithdrawals = sumMoney(monthEntries.filter(e => e.kind === 'withdraw'), e => e.amount);
   const monthName = format(month, 'MMMM', { locale: ptBR });
   const chartMin = data.points.length * 44;
   const showBanks = banksReady;
@@ -375,7 +371,7 @@ export function SavingsView({
         <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-2">
           {[...banks.map(b => ({ id: b.id, name: b.name, color: b.color })), ...(hasNoBank ? [{ id: 'none', name: 'Sem banco', color: '#9C93BE' }] : [])].map(b => {
             const v = balances.get(b.id) ?? 0;
-            const share = data.total > 0 ? Math.max(0, Math.round((v / data.total) * 100)) : 0;
+            const share = data.total > 0 ? Math.max(0, Math.min(100, (v / data.total) * 100)) : 0;
             return (
               <button key={b.id} type="button" onClick={() => setBankFilter(b.id)} className="w-full flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-[#3B3874] transition-colors">
                 <span className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0" style={{ backgroundColor: b.color }}><Landmark size={16} /></span>
@@ -505,17 +501,17 @@ export function SavingsSummaryCard({
 }) {
   const info = useMemo(() => {
     const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
-    const total = sorted.reduce((a, e) => a + signed(e), 0);
+    const total = sumMoney(sorted, e => signed(e));
     const key = format(month, 'yyyy-MM');
     const inMonth = sorted.filter(e => e.date.slice(0, 7) === key);
-    const monthSaved = inMonth.reduce((a, e) => a + saved(e), 0);
-    const monthYield = inMonth.filter(e => e.kind === 'yield').reduce((a, e) => a + e.amount, 0);
+    const monthSaved = sumMoney(inMonth, e => saved(e));
+    const monthYield = sumMoney(inMonth.filter(e => e.kind === 'yield'), e => e.amount);
     const end = startOfMonth(month);
     const points = Array.from({ length: 6 }).map((_, i) => {
       const d = subMonths(end, 5 - i);
       const k = format(d, 'yyyy-MM');
-      const balance = sorted.filter(e => e.date.slice(0, 7) <= k).reduce((a, e) => a + signed(e), 0);
-      return { label: format(d, 'MMM', { locale: ptBR }), balance: Math.round(balance * 100) / 100 };
+      const balance = sumMoney(sorted.filter(e => e.date.slice(0, 7) <= k), e => signed(e));
+      return { label: format(d, 'MMM', { locale: ptBR }), balance: round2(balance) };
     });
     const byBank = new Map<string, number>();
     sorted.forEach(e => { if (e.bankId) byBank.set(e.bankId, (byBank.get(e.bankId) ?? 0) + signed(e)); });
