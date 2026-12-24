@@ -105,8 +105,9 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
 
   const cell = (y: number, mi: number, big: boolean) => {
     const key = `${y}-${String(mi + 1).padStart(2, '0')}`;
-    const future = key > info.nowKey;
     const o = info.m.get(key);
+    // Mês futuro só fica apagado se não houver nada nele; lançamentos com data futura aparecem normalmente.
+    const future = key > info.nowKey && !o;
     const v = o ? round2(o.dep - o.wd) : 0;
     const empty = Math.abs(v) < 1;
     const alpha = 0.2 + 0.7 * Math.min(1, Math.abs(v) / info.cap);
@@ -137,7 +138,7 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
   };
 
   return (
-    <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-5">
+    <div className="bg-card rounded-2xl shadow-soft p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-4">
         <div>
           <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Entradas e retiradas</p>
@@ -378,24 +379,24 @@ export function SavingsView({
       )}
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
+        <div className="bg-card rounded-2xl shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Total poupado{scopeLabel}</p>
           <p className={cn("text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap", data.total >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400")}>{brl(data.total)}</p>
           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">{scoped.length === 0 ? 'Nenhum registro ainda' : `Com ${brl(data.totalYield)} de rendimento`}</p>
         </div>
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
+        <div className="bg-card rounded-2xl shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Poupado em {monthName}</p>
           <p className={cn("text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap", monthNet > 0 ? "text-emerald-600 dark:text-emerald-400" : monthNet < 0 ? "text-rose-500 dark:text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]")}>{brl(monthNet)}</p>
           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">
             {monthEntries.length === 0 ? 'Nada guardado neste mês' : `Guardou ${brl(monthDeposits)}${monthWithdrawals > 0 ? ` · retirou ${brl(monthWithdrawals)}` : ''}`}
           </p>
         </div>
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
+        <div className="bg-card rounded-2xl shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Rendimento em {monthName}</p>
           <p className={cn("text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap", monthYield > 0 ? "text-amber-600 dark:text-amber-400" : "text-slate-800 dark:text-[#EDE9E3]")}>{brl(monthYield)}</p>
           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">{monthYield > 0 ? 'Juros recebidos no mês' : 'Nenhum rendimento neste mês'}</p>
         </div>
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 min-w-0">
+        <div className="bg-card rounded-2xl shadow-soft p-4 sm:p-5 min-w-0">
           <p className="text-xs truncate font-normal text-slate-400 dark:text-[#B4B0D8]">Média guardada por mês</p>
           <p className="text-xl sm:text-3xl font-heading font-medium tracking-tighter mt-1 tabular-nums whitespace-nowrap text-slate-800 dark:text-[#EDE9E3]">{brl(data.average)}</p>
           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-1">Sem contar o rendimento</p>
@@ -404,7 +405,7 @@ export function SavingsView({
 
       {/* Quanto há em cada banco (só quando há mais de um lugar) */}
       {showBanks && activeFilter === 'all' && banks.length > 0 && (
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-2">
+        <div className="bg-card rounded-2xl shadow-soft p-2">
           {[...banks.map(b => ({ id: b.id, name: b.name, color: b.color })), ...(hasNoBank ? [{ id: 'none', name: 'Sem banco', color: '#9C93BE' }] : [])].map(b => {
             const v = balances.get(b.id) ?? 0;
             const share = data.total > 0 ? Math.max(0, Math.min(100, (v / data.total) * 100)) : 0;
@@ -424,7 +425,7 @@ export function SavingsView({
 
       {/* Caixinhas do banco selecionado */}
       {showBanks && filterBank && pocketsReady && (
-        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 space-y-3" aria-label={`Caixinhas de ${filterBank.name}`}>
+        <div className="bg-card rounded-2xl shadow-soft p-4 sm:p-5 space-y-3" aria-label={`Caixinhas de ${filterBank.name}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Caixinhas</p>
@@ -465,7 +466,7 @@ export function SavingsView({
         </div>
       )}
 
-      <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-5 pb-4">
+      <div className="bg-card rounded-2xl shadow-soft p-5 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-3">
           <div>
             <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Evolução{scopeLabel}</p>
@@ -528,7 +529,7 @@ export function SavingsView({
           </div>
         </div>
         {monthEntries.length === 0 ? (
-          <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-8 text-center space-y-3">
+          <div className="bg-card rounded-2xl shadow-soft p-8 text-center space-y-3">
             <div className="w-12 h-12 mx-auto rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={22} /></div>
             <p className="text-sm font-normal text-slate-400 dark:text-[#B4B0D8]">Nenhum valor guardado em {monthName}{scopeLabel}.</p>
           </div>
@@ -542,7 +543,7 @@ export function SavingsView({
                   key={e.id}
                   type="button"
                   onClick={() => onEdit(e)}
-                  className="w-full flex items-center gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-full pl-3 pr-5 py-3 text-left active:scale-[0.99] transition-transform hover:bg-white/50 dark:hover:bg-white/5"
+                  className="w-full flex items-center gap-3 border border-slate-200/70 dark:border-white/[0.15] rounded-2xl pl-3 pr-5 py-3 text-left active:scale-[0.99] transition-transform hover:bg-white/50 dark:hover:bg-white/5"
                 >
                   <span className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", e.kind === 'deposit' ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : e.kind === 'yield' ? "bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300" : "bg-rose-50 dark:bg-rose-500/15 text-rose-500 dark:text-rose-300")}>
                     {e.kind === 'deposit' ? <ArrowDownCircle size={18} strokeWidth={2.5} /> : e.kind === 'yield' ? <TrendingUp size={18} strokeWidth={2.5} /> : <ArrowUpCircle size={18} strokeWidth={2.5} />}
@@ -604,7 +605,7 @@ export function SavingsSummaryCard({
   const bankRows = banks.map(b => ({ b, v: info.byBank.get(b.id) ?? 0 })).filter(r => r.v !== 0).sort((a, b) => b.v - a.v).slice(0, 3);
 
   return (
-    <div className="bg-card rounded-[1.5rem] shadow-soft p-5 h-full">
+    <div className="bg-card rounded-2xl shadow-soft p-5 h-full">
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-tight flex items-center gap-2">
           <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center"><PiggyBank size={13} /></span>

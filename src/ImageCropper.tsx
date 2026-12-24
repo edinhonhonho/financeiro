@@ -61,7 +61,7 @@ export function ImageCropper({ src, onCancel, onConfirm }: ImageCropperProps) {
 
   return (
     <Dialog open={!!src} onOpenChange={(open) => { if (!open) onCancel(); }}>
-      <DialogContent className="max-w-sm rounded-[2rem] border-none shadow-deep p-6 bg-[#F6F4FD] dark:bg-[#252257] z-[90]">
+      <DialogContent className="max-w-sm rounded-2xl border-none shadow-deep p-6 bg-[#F6F4FD] dark:bg-[#252257] z-[90]">
         <DialogHeader>
           <DialogTitle className="font-heading font-normal tracking-tighter text-xl">Enquadrar foto</DialogTitle>
           <DialogDescription className="text-xs">Arraste para posicionar e use o controle para ampliar.</DialogDescription>
