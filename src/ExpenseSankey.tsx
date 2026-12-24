@@ -29,8 +29,8 @@ const SINK = '__sink';
 type NodeData = { name: string; color: string; real: number; always?: boolean };
 
 /**
- * Sankey do mês em três colunas: de onde veio o dinheiro (fontes de receita) → entradas do mês →
- * para onde foi (cada categoria de despesa, a sobra e — sempre por último — o que foi poupado).
+ * Sankey do mês em três colunas: tudo o que entrou (uma faixa só, sem separar as receitas) →
+ * Despesas, Sobra e Poupado → categorias de despesa (saem de Despesas).
  * A largura de cada faixa é proporcional ao valor.
  */
 export function ExpenseSankey({
@@ -44,8 +44,8 @@ export function ExpenseSankey({
   income: number;
   /** Estornos do mês (voltam como entrada). */
   credits?: number;
-  /** Fontes da receita; a soma é ajustada para bater com `income`. */
-  incomeSources: IncomeSource[];
+  /** Não usado: o gráfico mostra a entrada como uma faixa só. */
+  incomeSources?: IncomeSource[];
   /** Guardado − retirado no mês (negativo = retirou mais do que guardou). */
   saved: number;
   flows: ExpenseFlow[];
@@ -62,17 +62,10 @@ export function ExpenseSankey({
     const deficit = Math.max(0, outflow - available);
     const leftover = Math.max(0, available - outflow);
 
-    const sources: NodeData[] = [];
-    const incomeSum = incomeSources.reduce((x, i) => x + Math.max(0, i.value), 0);
-    if (income > 0.004) {
-      if (incomeSum > 0.004) {
-        const k = income / incomeSum;
-        incomeSources.filter(i => i.value > 0.004).sort((x, y) => y.value - x.value).forEach(i => sources.push({ name: i.name, color: i.color || '#1EBE8C', real: i.value * k }));
-      } else sources.push({ name: 'Receitas', color: '#1EBE8C', real: income });
-    }
-    if (credits > 0.004) sources.push({ name: 'Estornos', color: '#06B6D4', real: credits });
-    if (withdrawn > 0.004) sources.push({ name: 'Retirada da poupança', color: '#FBBF24', real: withdrawn });
-    if (deficit > 0.004) sources.push({ name: 'Além da receita', color: '#F5493A', real: deficit });
+    // Entrada única: o gráfico não diferencia as receitas, só o quanto entrou no mês.
+    const inflow = Math.max(0, income) + Math.max(0, credits) + withdrawn + deficit;
+    const onlyIncome = credits <= 0.004 && withdrawn <= 0.004 && deficit <= 0.004;
+    const sources: NodeData[] = inflow > 0.004 ? [{ name: onlyIncome ? 'Renda' : 'Entradas', color: '#1EBE8C', real: inflow }] : [];
 
     const totalFlow = sumMoney(sources, x => x.real);
     if (totalFlow <= 0.004 || sources.length === 0) return null;
