@@ -23,6 +23,10 @@ create table if not exists public.value_change_requests (
   "resolvedAt" timestamptz
 );
 
+-- Pedido de mudar o valor TOTAL da compra (a parte de quem pediu acompanha na mesma proporção).
+alter table public.value_change_requests add column if not exists "currentTotal" numeric;
+alter table public.value_change_requests add column if not exists "proposedTotal" numeric check ("proposedTotal" is null or "proposedTotal" > 0);
+
 create index if not exists value_change_requests_owner_idx on public.value_change_requests ("ownerId", "createdAt" desc);
 create index if not exists value_change_requests_requester_idx on public.value_change_requests ("requesterId", "createdAt" desc);
 create index if not exists value_change_requests_tx_idx on public.value_change_requests ("transactionId");
@@ -47,7 +51,11 @@ alter table public.notifications add constraint notifications_type_check
 -- Pedir a alteração (quem foi associado)
 -- ----------------------------------------------------------------------------
 
-create or replace function public.request_value_change(tx uuid, new_amount numeric, reason text default null)
+-- Versão anterior (3 parâmetros): sai para não haver duas funções com o mesmo nome.
+drop function if exists public.request_value_change(uuid, numeric, text);
+
+-- new_amount = nova parte de quem pede; new_total (opcional) = novo valor total da compra.
+create or replace function public.request_value_change(tx uuid, new_amount numeric, reason text default null, new_total numeric default null)
 returns uuid
 language plpgsql
 security definer
@@ -57,6 +65,9 @@ declare
   t public.transactions;
   p public.people;
   current_share numeric;
+  current_total numeric;
+  is_child boolean;
+  has_assignment boolean;
   req_id uuid;
   requester_name text;
   cleaned_reason text;
@@ -87,9 +98,28 @@ begin
   from jsonb_array_elements(coalesce(t.assignments, '[]'::jsonb)) a
   where p.id is not null and a->>'personId' = p.id::text
   limit 1;
-  current_share := coalesce(current_share, t.amount);
 
-  if new_amount = current_share then
+  -- Compra dividida: o total é o da despesa original. Sem divisão, o total é a própria parte.
+  is_child := t."linkedToCard" and t."linkedTransactionId" is not null;
+  select x.amount into current_total from public.transactions x
+    where x.id = case when is_child then t."linkedTransactionId" else t.id end;
+  -- A receita de reembolso (filha) não tem divisão própria: a parte dela é o próprio valor.
+  has_assignment := is_child or current_share is not null;
+  current_share := coalesce(current_share, t.amount);
+  if not has_assignment or current_total is null then
+    -- Receita/despesa só da pessoa: não existe "total" separado da parte.
+    new_total := null;
+    current_total := null;
+  end if;
+
+  new_total := round(new_total, 2);
+  if new_total is not null then
+    if new_total <= 0 then raise exception 'Informe um valor total maior que zero'; end if;
+    if new_total < new_amount then raise exception 'O total da compra não pode ser menor que a sua parte'; end if;
+    if new_total = current_total then new_total := null; end if;
+  end if;
+
+  if new_amount = current_share and new_total is null then
     raise exception 'O valor novo é igual ao atual';
   end if;
 
@@ -101,8 +131,8 @@ begin
 
   cleaned_reason := nullif(btrim(coalesce(reason, '')), '');
 
-  insert into public.value_change_requests ("transactionId", "ownerId", "requesterId", "currentAmount", "proposedAmount", note)
-  values (tx, t."userId", auth.uid(), current_share, new_amount, cleaned_reason)
+  insert into public.value_change_requests ("transactionId", "ownerId", "requesterId", "currentAmount", "proposedAmount", "currentTotal", "proposedTotal", note)
+  values (tx, t."userId", auth.uid(), current_share, new_amount, current_total, new_total, cleaned_reason)
   returning id into req_id;
 
   select coalesce(nullif(pr.nickname, ''), pr."firstName", 'Alguém') into requester_name
@@ -113,8 +143,12 @@ begin
     t."userId", auth.uid(), 'value_change_request',
     coalesce(requester_name, 'Alguém') || ' pediu para alterar um valor',
     t.description
-      || ' — de R$ ' || translate(to_char(current_share, 'FM999G999G990D00'), ',.', '.,')
-      || ' para R$ ' || translate(to_char(new_amount, 'FM999G999G990D00'), ',.', '.,')
+      || case when new_total is not null
+              then ' — total de R$ ' || translate(to_char(current_total, 'FM999G999G990D00'), ',.', '.,')
+                   || ' para R$ ' || translate(to_char(new_total, 'FM999G999G990D00'), ',.', '.,')
+                   || ' (parte dele(a): R$ ' || translate(to_char(new_amount, 'FM999G999G990D00'), ',.', '.,') || ')'
+              else ' — de R$ ' || translate(to_char(current_share, 'FM999G999G990D00'), ',.', '.,')
+                   || ' para R$ ' || translate(to_char(new_amount, 'FM999G999G990D00'), ',.', '.,') end
       || coalesce(' · ' || cleaned_reason, ''),
     tx, req_id, 'valuechange:' || req_id::text
   );
@@ -123,7 +157,7 @@ begin
 end;
 $$;
 
-grant execute on function public.request_value_change(uuid, numeric, text) to authenticated;
+grant execute on function public.request_value_change(uuid, numeric, text, numeric) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- Responder (quem criou a movimentação)
@@ -182,6 +216,10 @@ begin
         from jsonb_array_elements(coalesce(x.assignments, '[]'::jsonb)) with ordinality as a(elem, ord)
       )
       where x.id = parent_id and x."userId" = auth.uid();
+      -- Pedido de mudar o total da compra: a despesa passa a ter o novo valor (as outras partes ficam como estão).
+      if r."proposedTotal" is not null then
+        update public.transactions set amount = r."proposedTotal" where id = parent_id and "userId" = auth.uid();
+      end if;
       -- ...e a receita de reembolso vinculada.
       update public.transactions set amount = r."proposedAmount"
         where "userId" = auth.uid() and "linkedToCard" and "linkedTransactionId" = parent_id

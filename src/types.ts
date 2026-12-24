@@ -50,6 +50,8 @@ export interface Transaction {
   // pessoa usou e a chave (série ou lançamento) para guardar a categoria que eu escolher.
   sharedOwnerCategory?: string | null;
   sharedKey?: string | null;
+  // Nas movimentações espelhadas: valor total da compra dividida (a minha parte é `amount`); null quando não há divisão.
+  sharedTotal?: number | null;
 }
 
 export interface Person {
@@ -134,6 +136,9 @@ export interface ValueChangeRequest {
   requesterId: string;
   currentAmount: number;
   proposedAmount: number;
+  // Quando o pedido é para mudar o total da compra (a parte acompanha na mesma proporção).
+  currentTotal?: number | null;
+  proposedTotal?: number | null;
   note?: string | null;
   status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
   createdAt: string;

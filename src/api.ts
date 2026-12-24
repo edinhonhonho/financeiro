@@ -459,12 +459,12 @@ export async function fetchValueChangeRequests(): Promise<ValueChangeRequest[]> 
     .order('createdAt', { ascending: false })
     .limit(200);
   if (error) handleSupabaseError(error, OperationType.LIST, 'value_change_requests');
-  return ((data ?? []) as ValueChangeRequest[]).map(r => ({ ...r, currentAmount: Number(r.currentAmount), proposedAmount: Number(r.proposedAmount) }));
+  return ((data ?? []) as ValueChangeRequest[]).map(r => ({ ...r, currentAmount: Number(r.currentAmount), proposedAmount: Number(r.proposedAmount), currentTotal: r.currentTotal == null ? null : Number(r.currentTotal), proposedTotal: r.proposedTotal == null ? null : Number(r.proposedTotal) }));
 }
 
 /** Quem foi associado pede para mudar o valor da sua parte; quem criou decide (ver supabase/value_change_requests.sql). */
-export async function requestValueChange(transactionId: string, amount: number, reason?: string) {
-  const { error } = await supabase.rpc('request_value_change', { tx: transactionId, new_amount: amount, reason: reason?.trim() || null });
+export async function requestValueChange(transactionId: string, amount: number, reason?: string, total?: number | null) {
+  const { error } = await supabase.rpc('request_value_change', { tx: transactionId, new_amount: amount, reason: reason?.trim() || null, new_total: total ?? null });
   if (error) handleSupabaseError(error, OperationType.UPDATE, 'value_change_requests');
 }
 

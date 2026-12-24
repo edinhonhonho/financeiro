@@ -176,6 +176,8 @@ function buildSharedMirrors(
       category: 'Outras',
       sharedOwnerCategory: ownerCategory && ownerCategory !== 'Associado' ? ownerCategory : null,
       sharedKey: t.seriesId ?? t.linkedTransactionId ?? t.id,
+      // Total da compra dividida (a despesa original), para pedir alteração do total.
+      sharedTotal: (assignment ? t.amount : parent?.amount) ?? null,
       recurrence: 'none',
       installments: t.installments ?? null,
       // "Já paguei" avisado por mim conta como pago do meu lado, mesmo antes
@@ -1149,6 +1151,8 @@ export default function App() {
   const [valueRequests, setValueRequests] = useState<ValueChangeRequest[]>([]);
   const [valueRequestOpen, setValueRequestOpen] = useState(false);
   const [valueRequestAmount, setValueRequestAmount] = useState('');
+  // O que o pedido altera: o valor da minha parte (R$), o percentual da compra que é meu, ou o total da compra.
+  const [valueRequestMode, setValueRequestMode] = useState<'share' | 'percent' | 'total'>('share');
   const [valueRequestNote, setValueRequestNote] = useState('');
   const [valueRequestBusy, setValueRequestBusy] = useState(false);
   const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
@@ -1605,15 +1609,46 @@ export default function App() {
       : message;
   };
 
-  /** Quem foi associado pede para mudar o valor da sua parte (vai para quem criou decidir). */
+  /**
+   * O que o pedido vai propor, a partir do que foi digitado e do modo escolhido:
+   * `share` = nova parte de quem pede; `total` = novo total da compra (só quando muda o total).
+   * No total, a parte acompanha na mesma proporção.
+   */
+  const computeValueRequest = (t: Transaction): { share: number; total: number | null } | null => {
+    const typed = parseCurrency(valueRequestAmount);
+    if (!typed || typed <= 0) return null;
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    const total = t.sharedTotal ?? null;
+    if (valueRequestMode === 'percent') {
+      if (!total) return null;
+      return { share: round2(total * typed / 100), total: null };
+    }
+    if (valueRequestMode === 'total') {
+      if (!total) return null;
+      return { share: round2(t.amount * typed / total), total: round2(typed) };
+    }
+    return { share: round2(typed), total: null };
+  };
+
+  /** Troca o modo do pedido e já mostra no campo o valor atual daquele tipo. */
+  const switchValueRequestMode = (t: Transaction, mode: 'share' | 'percent' | 'total') => {
+    setValueRequestMode(mode);
+    const total = t.sharedTotal ?? 0;
+    if (mode === 'percent') setValueRequestAmount(maskPercentage(String(Math.round((total ? t.amount / total : 0) * 10000))));
+    else setValueRequestAmount(maskCurrency(String(Math.round((mode === 'total' ? total : t.amount) * 100))));
+  };
+
+  /** Quem foi associado pede para mudar o valor da sua parte ou o total da compra (vai para quem criou decidir). */
   const submitValueRequest = async (t: Transaction) => {
-    const amount = Math.round(parseCurrency(valueRequestAmount) * 100) / 100;
-    if (!amount || amount <= 0) { showAlert('Informe o valor', 'Digite o novo valor da sua parte.'); return; }
-    if (Math.abs(amount - t.amount) < 0.005) { showAlert('Mesmo valor', 'O valor novo é igual ao atual.'); return; }
+    const proposal = computeValueRequest(t);
+    if (!proposal || proposal.share <= 0) { showAlert('Informe o valor', 'Digite o novo valor.'); return; }
+    const sameTotal = proposal.total === null || Math.abs(proposal.total - (t.sharedTotal ?? 0)) < 0.005;
+    if (Math.abs(proposal.share - t.amount) < 0.005 && sameTotal) { showAlert('Mesmo valor', 'O valor novo é igual ao atual.'); return; }
+    if (proposal.total !== null && proposal.share > proposal.total) { showAlert('Valor inválido', 'A sua parte não pode ser maior que o total da compra.'); return; }
     if (!requireOnline('Pedir alteração de valor')) return;
     setValueRequestBusy(true);
     try {
-      await api.requestValueChange(t.id.replace('shared-', ''), amount, valueRequestNote);
+      await api.requestValueChange(t.id.replace('shared-', ''), proposal.share, valueRequestNote, proposal.total);
       setValueRequestOpen(false);
       setValueRequestAmount('');
       setValueRequestNote('');
@@ -5544,11 +5579,16 @@ export default function App() {
                     )}
                   </div>
                   <p className="font-heading font-medium text-sm tracking-tight whitespace-nowrap shrink-0 tabular-nums">
-                    <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">R$ {valueReq.currentAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="text-slate-400 dark:text-[#B4B0D8] line-through decoration-1">R$ {(valueReq.proposedTotal != null ? (valueReq.currentTotal ?? 0) : valueReq.currentAmount).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     <span className="text-slate-400 dark:text-[#B4B0D8]"> → </span>
-                    <span className="text-slate-800 dark:text-[#EDE9E3]">R$ {valueReq.proposedAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="text-slate-800 dark:text-[#EDE9E3]">R$ {(valueReq.proposedTotal ?? valueReq.proposedAmount).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </p>
                 </div>
+                <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                  {valueReq.proposedTotal != null
+                    ? `Muda o total da compra. A parte de ${senderName.split(' ')[0]} vai de R$ ${valueReq.currentAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} para R$ ${valueReq.proposedAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`
+                    : `Muda só a parte de ${senderName.split(' ')[0]}.`}
+                </p>
                 {valueReq.note && n.type === 'value_change_request' && (
                   <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] leading-relaxed">“{valueReq.note}”</p>
                 )}
@@ -5615,7 +5655,7 @@ export default function App() {
             {n.type === 'value_change_request' && (!valueReq ? null : valueReq.status === 'pending' ? (
               <>
                 <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] leading-relaxed">
-                  Aceitando, o valor da parte de {senderName.split(' ')[0]} muda nesta movimentação{tx?.installments || tx?.seriesId ? ' (só neste mês, as outras parcelas continuam como estão)' : ''}.
+                  Aceitando, {valueReq.proposedTotal != null ? `o total da compra e a parte de ${senderName.split(' ')[0]} mudam` : `o valor da parte de ${senderName.split(' ')[0]} muda`} nesta movimentação{tx?.installments || tx?.seriesId ? ' (só neste mês, as outras parcelas continuam como estão)' : ''}.
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -6877,7 +6917,9 @@ export default function App() {
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Pedido enviado · aguardando {ownerName}</p>
                               <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5 tabular-nums">
-                                {money(pendingReq.currentAmount)} → {money(pendingReq.proposedAmount)}
+                                {pendingReq.proposedTotal != null
+                                  ? <>Total {money(pendingReq.currentTotal ?? 0)} → {money(pendingReq.proposedTotal)} · sua parte {money(pendingReq.proposedAmount)}</>
+                                  : <>{money(pendingReq.currentAmount)} → {money(pendingReq.proposedAmount)}</>}
                               </p>
                               {pendingReq.note && <p className="text-xs font-normal text-slate-500 dark:text-[#C0BCE2] mt-1">“{pendingReq.note}”</p>}
                             </div>
@@ -6898,24 +6940,54 @@ export default function App() {
                       <div className="space-y-3">
                         {lastReq?.status === 'rejected' && !valueRequestOpen && (
                           <p className="text-xs font-normal text-rose-500 dark:text-rose-400 text-center leading-relaxed">
-                            {ownerName} recusou seu pedido de {money(lastReq.proposedAmount)}. O valor continua {money(lastReq.currentAmount)}.
+                            {ownerName} recusou seu pedido{lastReq.proposedTotal != null ? ` de total de ${money(lastReq.proposedTotal)}` : ` de ${money(lastReq.proposedAmount)}`}. O valor continua {money(lastReq.proposedTotal != null ? (lastReq.currentTotal ?? lastReq.currentAmount) : lastReq.currentAmount)}.
                           </p>
                         )}
                         {valueRequestOpen ? (
                           <div className="rounded-2xl bg-white dark:bg-[#312E68] p-4 space-y-3">
-                            <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Qual deveria ser o valor da sua parte?</p>
+                            <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">O que você quer alterar?</p>
+                            {t.sharedTotal ? (
+                              <div className="flex gap-1 rounded-full bg-slate-50 dark:bg-[#3B3874] p-1">
+                                {([['share', 'Minha parte'], ['percent', 'Percentual'], ['total', 'Total da compra']] as const).map(([mode, label]) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() => switchValueRequestMode(t, mode)}
+                                    className={cn(
+                                      "flex-1 h-9 rounded-full text-xs font-medium transition-all",
+                                      valueRequestMode === mode ? "bg-white dark:bg-[#312E68] text-primary shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]"
+                                    )}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                            <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] ml-1">
+                              {valueRequestMode === 'percent' ? `Quanto % de ${money(t.sharedTotal ?? 0)} deveria ser seu` : valueRequestMode === 'total' ? `Novo valor total da compra (hoje ${money(t.sharedTotal ?? 0)})` : `Novo valor da sua parte (hoje ${money(t.amount)})`}
+                            </p>
                             <div className="relative">
-                              <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">R$</span>
+                              <span className="absolute left-5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400 dark:text-[#B4B0D8]">{valueRequestMode === 'percent' ? '%' : 'R$'}</span>
                               <Input
                                 autoFocus
                                 inputMode="numeric"
                                 placeholder="0,00"
                                 className="h-12 rounded-2xl border-none bg-slate-50 dark:bg-[#3B3874] font-medium text-lg pl-12 pr-5 tabular-nums"
                                 value={valueRequestAmount}
-                                onChange={(e) => setValueRequestAmount(e.target.value.replace(/\D/g, '') ? maskCurrency(e.target.value) : '')}
+                                onChange={(e) => setValueRequestAmount(e.target.value.replace(/\D/g, '') ? (valueRequestMode === 'percent' ? maskPercentage(e.target.value) : maskCurrency(e.target.value)) : '')}
                                 onKeyDown={(e) => { if (e.key === 'Enter') submitValueRequest(t); }}
                               />
                             </div>
+                            {(() => {
+                              const proposal = computeValueRequest(t);
+                              if (!proposal) return null;
+                              const pct = t.sharedTotal ? (proposal.share / (proposal.total ?? t.sharedTotal)) * 100 : null;
+                              return (
+                                <p className="text-xs font-medium text-primary ml-1 tabular-nums">
+                                  Sua parte ficaria {money(proposal.share)}{pct !== null ? ` (${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${proposal.total !== null ? `de ${money(proposal.total)}` : 'da compra'})` : ''}
+                                </p>
+                              );
+                            })()}
                             <Input
                               placeholder="Motivo (opcional). Ex: não consumi o item X"
                               maxLength={140}
@@ -6938,7 +7010,7 @@ export default function App() {
                               </button>
                               <button
                                 type="button"
-                                disabled={valueRequestBusy || !parseCurrency(valueRequestAmount)}
+                                disabled={valueRequestBusy || !computeValueRequest(t)}
                                 onClick={() => submitValueRequest(t)}
                                 className="flex-1 h-11 rounded-full bg-primary text-white text-sm font-medium disabled:opacity-40 active:scale-95 transition-all"
                               >
@@ -6949,7 +7021,7 @@ export default function App() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => { setValueRequestAmount(maskCurrency(String(Math.round(t.amount * 100)))); setValueRequestNote(''); setValueRequestOpen(true); }}
+                            onClick={() => { setValueRequestMode('share'); setValueRequestAmount(maskCurrency(String(Math.round(t.amount * 100)))); setValueRequestNote(''); setValueRequestOpen(true); }}
                             className="w-full h-12 rounded-full bg-white dark:bg-[#312E68] text-primary text-sm font-medium flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all"
                           >
                             <Pencil size={14} strokeWidth={2.5} /> Solicitar alteração de valor
