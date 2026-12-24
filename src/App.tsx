@@ -76,7 +76,7 @@ import { useDragScroll } from './useDragScroll';
 import { SegmentedDateInput } from './SegmentedDateInput';
 import { PersonAvatar } from './PersonAvatar';
 import { ExpenseSankey, groupCategories, type ExpenseFlow, type IncomeSource } from './ExpenseSankey';
-import { SavingsView, SavingsSummaryCard, BANK_COLORS, type SavingsEntry, type SavingsBank } from './SavingsView';
+import { SavingsView, SavingsSummaryCard, BANK_COLORS, type SavingsEntry, type SavingsBank, type SavingsPocket } from './SavingsView';
 import { ChartTouchGuard } from './ChartTouchGuard';
 import { CategoryCombobox, normalizeCategoryText } from './CategoryCombobox';
 import { getPushSupport, getCurrentPushSubscription, subscribeToPush } from './push';
@@ -974,6 +974,8 @@ export default function App() {
   const [savingsMode, setSavingsMode] = useState<'table' | 'legacy'>('table');
   const [savingsTable, setSavingsTable] = useState<SavingsEntry[]>([]);
   const [savingsBanks, setSavingsBanks] = useState<SavingsBank[]>([]);
+  const [savingsPockets, setSavingsPockets] = useState<SavingsPocket[]>([]);
+  const [pocketsReady, setPocketsReady] = useState(false);
   const [banksReady, setBanksReady] = useState(true);
   const [savingsRows, setSavingsRows] = useState<Transaction[]>([]);
   const savingsEntries = useMemo(() => (savingsMode === 'table' ? savingsTable : savingsRows.map(toSavingsEntry)), [savingsMode, savingsTable, savingsRows]);
@@ -1909,12 +1911,18 @@ export default function App() {
   const loadSavings = React.useCallback(async () => {
     if (!user) return;
     try {
-      const { rows, banksReady: ready } = await api.fetchSavings(user.id);
-      setSavingsTable(rows.map(r => ({ id: r.id, kind: r.kind, amount: Number(r.amount), date: r.date, note: r.note ?? '', bankId: r.bankId ?? null })));
+      const { rows, banksReady: ready, pocketsReady: pReady } = await api.fetchSavings(user.id);
+      setSavingsTable(rows.map(r => ({ id: r.id, kind: r.kind, amount: Number(r.amount), date: r.date, note: r.note ?? '', bankId: r.bankId ?? null, pocketId: r.pocketId ?? null })));
       setSavingsMode('table');
       setBanksReady(ready);
       if (ready) {
         try { setSavingsBanks(await api.fetchSavingsBanks(user.id)); } catch { setBanksReady(false); }
+      }
+      if (ready && pReady) {
+        try { setSavingsPockets(await api.fetchSavingsPockets(user.id)); setPocketsReady(true); } catch { setPocketsReady(false); }
+      } else {
+        setPocketsReady(false);
+        setSavingsPockets([]);
       }
     } catch (err) {
       if (api.isMissingSavingsTable(err)) setSavingsMode('legacy');
@@ -1994,6 +2002,7 @@ export default function App() {
       setSavingsRows([]);
       setSavingsTable([]);
       setSavingsBanks([]);
+      setSavingsPockets([]);
       setNotifications([]);
       setCards([]);
       setPeople([]);
@@ -2036,6 +2045,7 @@ export default function App() {
     const unsubscribeCategories = api.subscribeToTable('categories', user.id, loadCategories);
     const unsubscribeSavings = api.subscribeToTable('savings', user.id, loadSavings);
     const unsubscribeSavingsBanks = api.subscribeToTable('savings_banks', user.id, loadSavings);
+    const unsubscribeSavingsPockets = api.subscribeToTable('savings_pockets', user.id, loadSavings);
 
     return () => {
       unsubscribeProfile();
@@ -2046,6 +2056,7 @@ export default function App() {
       unsubscribeCategories();
       unsubscribeSavings();
       unsubscribeSavingsBanks();
+      unsubscribeSavingsPockets();
     };
   }, [user, loadProfile, loadTransactions, loadNotifications, loadCards, loadPeople, loadCategories, loadSavings, loadSharedCats]);
 
@@ -3132,20 +3143,24 @@ export default function App() {
   const [savingsEditing, setSavingsEditing] = useState<SavingsEntry | null>(null);
   const [svKind, setSvKind] = useState<SavingsEntry['kind']>('deposit');
   const [svBank, setSvBank] = useState('');
+  const [svPocket, setSvPocket] = useState('');
   const [svNote, setSvNote] = useState('');
   const [svSaving, setSvSaving] = useState(false);
-  const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string; kind?: SavingsEntry['kind']; bankId?: string | null }) => {
+  const openSavings = (opts?: { entry?: SavingsEntry; amount?: number; date?: string; kind?: SavingsEntry['kind']; bankId?: string | null; pocketId?: string | null }) => {
     handleOpenRegistrar();
     const e = opts?.entry ?? null;
     setSavingsEditing(e);
     setSvKind(e?.kind ?? opts?.kind ?? 'deposit');
     setSvBank(e ? (e.bankId ?? '') : (opts?.bankId ?? (savingsBanks.length === 1 ? savingsBanks[0].id : '')));
+    setSvPocket(e ? (e.pocketId ?? '') : (opts?.pocketId ?? ''));
     setSvNote(e?.note ?? '');
     setAmountInput(e ? maskCurrency(String(toCents(e.amount))) : opts?.amount ? maskCurrency(String(toCents(opts.amount))) : '0,00');
     setNewTransaction(prev => ({ ...prev, date: e?.date ?? opts?.date ?? format(new Date(), 'yyyy-MM-dd') }));
     setIsSavingsMode(true);
   };
   useEffect(() => { if (!isRegistrarOpen) { setIsSavingsMode(false); setSavingsEditing(null); } }, [isRegistrarOpen]);
+
+  useEffect(() => { if (svPocket && !savingsPockets.some(p => p.id === svPocket && p.bankId === svBank)) setSvPocket(''); }, [svBank, svPocket, savingsPockets]);
 
   const handleSaveSavings = async () => {
     if (!user || svSaving) return;
@@ -3158,13 +3173,15 @@ export default function App() {
     setSvSaving(true);
     try {
       const note = svNote.trim();
+      // Só vale a caixinha que pertence ao banco escolhido.
+      const pocketForSave = svBank && savingsPockets.some(p => p.id === svPocket && p.bankId === svBank) ? svPocket : null;
       if (savingsMode === 'table') {
         if (savingsEditing) {
-          await api.updateSaving(savingsEditing.id, { kind: svKind, amount, date: svDate, note: note || null, ...(banksReady ? { bankId: svBank || null } : {}) });
-          setSavingsTable(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, kind: svKind, amount, date: svDate, note, bankId: banksReady ? (svBank || null) : r.bankId } : r));
+          await api.updateSaving(savingsEditing.id, { kind: svKind, amount, date: svDate, note: note || null, ...(banksReady ? { bankId: svBank || null } : {}), ...(pocketsReady ? { pocketId: pocketForSave } : {}) });
+          setSavingsTable(prev => prev.map(r => r.id === savingsEditing.id ? { ...r, kind: svKind, amount, date: svDate, note, bankId: banksReady ? (svBank || null) : r.bankId, pocketId: pocketsReady ? pocketForSave : r.pocketId } : r));
         } else {
-          const row = await api.insertSaving(user.id, { kind: svKind, amount, date: svDate, note: note || null, bankId: banksReady ? (svBank || null) : null });
-          setSavingsTable(prev => [...prev, { id: row.id, kind: row.kind, amount: Number(row.amount), date: row.date, note, bankId: banksReady ? (svBank || null) : null }]);
+          const row = await api.insertSaving(user.id, { kind: svKind, amount, date: svDate, note: note || null, bankId: banksReady ? (svBank || null) : null, pocketId: pocketsReady ? pocketForSave : null });
+          setSavingsTable(prev => [...prev, { id: row.id, kind: row.kind, amount: Number(row.amount), date: row.date, note, bankId: banksReady ? (svBank || null) : null, pocketId: pocketsReady ? pocketForSave : null }]);
         }
       } else {
         // Modo provisório (SQL ainda não rodado): guarda como lançamento com categoria reservada.
@@ -3272,11 +3289,69 @@ export default function App() {
       await api.deleteSavingsBank(bankEditing.id);
       setSavingsBanks(prev => prev.filter(b => b.id !== bankEditing.id));
       setSavingsTable(prev => prev.filter(e => e.bankId !== bankEditing.id));
+      setSavingsPockets(prev => prev.filter(p => p.bankId !== bankEditing.id));
       setIsBankOpen(false);
     } catch (err) {
       showAlert('Não foi possível apagar o banco', extractErrorMessage(err));
     } finally {
       setBankSaving(false);
+    }
+  };
+  // Caixinhas: divisões de um banco (ex.: Viagem, Emergência).
+  const [isPocketOpen, setIsPocketOpen] = useState(false);
+  const [pocketEditing, setPocketEditing] = useState<SavingsPocket | null>(null);
+  const [pocketBankId, setPocketBankId] = useState('');
+  const [pocketName, setPocketName] = useState('');
+  const [pocketSaving, setPocketSaving] = useState(false);
+  const openPocket = (opts: { pocket?: SavingsPocket; bankId?: string }) => {
+    setPocketEditing(opts.pocket ?? null);
+    setPocketBankId(opts.pocket?.bankId ?? opts.bankId ?? '');
+    setPocketName(opts.pocket?.name ?? '');
+    setIsPocketOpen(true);
+  };
+  const handleSavePocket = async () => {
+    if (!user || pocketSaving) return;
+    const name = pocketName.trim();
+    if (!name) { showAlert('Nome necessário', 'Informe o nome da caixinha.'); return; }
+    if (!pocketBankId) { showAlert('Banco necessário', 'Escolha o banco da caixinha.'); return; }
+    if (savingsPockets.some(p => p.bankId === pocketBankId && p.id !== pocketEditing?.id && p.name.trim().toLowerCase() === name.toLowerCase())) {
+      showAlert('Caixinha repetida', 'Já existe uma caixinha com esse nome neste banco.');
+      return;
+    }
+    if (!requireOnline('Salvar caixinha')) return;
+    setPocketSaving(true);
+    try {
+      if (pocketEditing) {
+        await api.updateSavingsPocket(pocketEditing.id, { name });
+        setSavingsPockets(prev => prev.map(p => p.id === pocketEditing.id ? { ...p, name } : p));
+      } else {
+        const row = await api.insertSavingsPocket(user.id, { bankId: pocketBankId, name });
+        setSavingsPockets(prev => [...prev, row]);
+        if (isRegistrarOpen && isSavingsMode && svBank === pocketBankId) setSvPocket(row.id);
+      }
+      setIsPocketOpen(false);
+    } catch (err) {
+      showAlert('Não foi possível salvar a caixinha', extractErrorMessage(err));
+    } finally {
+      setPocketSaving(false);
+    }
+  };
+  const handleDeletePocket = async () => {
+    if (!pocketEditing || pocketSaving) return;
+    const count = savingsTable.filter(e => e.pocketId === pocketEditing.id).length;
+    if (!window.confirm(count > 0 ? `Apagar a caixinha "${pocketEditing.name}"? Os ${count} registros dela continuam no banco, só deixam de ter caixinha.` : `Apagar a caixinha "${pocketEditing.name}"?`)) return;
+    if (!requireOnline('Excluir caixinha')) return;
+    setPocketSaving(true);
+    try {
+      await api.deleteSavingsPocket(pocketEditing.id);
+      setSavingsPockets(prev => prev.filter(p => p.id !== pocketEditing.id));
+      setSavingsTable(prev => prev.map(e => e.pocketId === pocketEditing.id ? { ...e, pocketId: null } : e));
+      if (svPocket === pocketEditing.id) setSvPocket('');
+      setIsPocketOpen(false);
+    } catch (err) {
+      showAlert('Não foi possível apagar a caixinha', extractErrorMessage(err));
+    } finally {
+      setPocketSaving(false);
     }
   };
   /** Cofrinho do "Novo lançamento": passa o mesmo formulário para o modo poupança (valor e data são mantidos). */
@@ -4505,7 +4580,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const anyOverlayOpen = isRegistrarOpen || !!confirmingTransaction || isProfileOpen || isCategoriasOpen ||
     isPessoasOpen || isNotificationsOpen || !!sharedTxDetail || showPersonForm || showCardForm ||
-    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isBankOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
+    isMonthPickerOpen || isDeleteDialogOpen || isDataModalOpen || isExportOpen || isBankOpen || isPocketOpen || isPessoasSummaryOpen || isAccountEditOpen || isAvisosOpen;
   const navRef = useRef({ fromPop: false, ignorePops: 0, overlayPushed: false, closedByPop: false, mounted: false });
   const backStateRef = useRef({ activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen });
   backStateRef.current = { activeTab, registrarStep, isRegistrarOpen, anyOverlayOpen };
@@ -5805,6 +5880,18 @@ export default function App() {
         )}
         <button type="button" onClick={() => openBank(undefined, true)} className="h-10 px-3 rounded-full text-sm font-medium text-primary hover:bg-primary/10 flex items-center gap-1"><Plus size={14} strokeWidth={3} /> Novo banco</button>
       </div>
+      {pocketsReady && svBank && (
+        <div className="space-y-2 pt-1">
+          <Label className={savingsLabel}>Caixinha</Label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setSvPocket('')} aria-pressed={svPocket === ''} className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors bg-white dark:bg-[#312E68]", svPocket === '' ? "border-primary text-primary" : "border-transparent text-slate-400 dark:text-[#B4B0D8]")}>Direto no banco</button>
+            {savingsPockets.filter(p => p.bankId === svBank).map(p => (
+              <button key={p.id} type="button" onClick={() => setSvPocket(p.id)} aria-pressed={svPocket === p.id} className={cn("h-10 px-4 rounded-full text-sm font-medium border-2 transition-colors bg-white dark:bg-[#312E68]", svPocket === p.id ? "border-primary text-primary" : "border-transparent text-slate-600 dark:text-[#D8D5F2]")}>{p.name}</button>
+            ))}
+            <button type="button" onClick={() => openPocket({ bankId: svBank })} className="h-10 px-3 rounded-full text-sm font-medium text-primary hover:bg-primary/10 flex items-center gap-1"><Plus size={14} strokeWidth={3} /> Nova caixinha</button>
+          </div>
+        </div>
+      )}
     </div>
   ) : null;
 
@@ -7343,6 +7430,30 @@ export default function App() {
                 )}
                 <button type="button" onClick={() => setIsBankOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
                 <Button onClick={handleSaveBank} disabled={bankSaving || !bankName.trim()} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">{bankSaving ? 'Salvando…' : 'Salvar'}</Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={isPocketOpen} onOpenChange={setIsPocketOpen}>
+          <DialogContent className="max-w-none sm:max-w-sm rounded-t-[2.5rem] rounded-b-none md:rounded-[1.75rem] border-none shadow-deep p-0 overflow-hidden bg-[#F6F4FD] dark:bg-[#252257]">
+            <div className="p-6 space-y-5">
+              <DialogHeader>
+                <DialogTitle className="text-2xl font-heading font-normal tracking-tighter text-slate-800 dark:text-[#EDE9E3]">{pocketEditing ? 'Editar caixinha' : 'Nova caixinha'}</DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">
+                  Separe o valor guardado {savingsBanks.find(b => b.id === pocketBankId) ? `em ${savingsBanks.find(b => b.id === pocketBankId)!.name}` : 'no banco'} por objetivo, como no app do banco.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-medium tracking-wider text-slate-400 dark:text-[#B4B0D8] ml-1">Nome</Label>
+                <Input autoFocus placeholder="Ex: Viagem, Emergência, Moto…" maxLength={40} className="h-12 rounded-2xl border-none bg-white dark:bg-[#312E68] font-normal text-sm px-5 shadow-sm" value={pocketName} onChange={(e) => setPocketName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') handleSavePocket(); }} />
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                {pocketEditing && (
+                  <button type="button" onClick={handleDeletePocket} disabled={pocketSaving} aria-label="Apagar caixinha" className="w-11 h-11 rounded-full text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center shrink-0"><Trash2 size={16} /></button>
+                )}
+                <button type="button" onClick={() => setIsPocketOpen(false)} className="ml-auto h-11 px-5 rounded-full text-sm font-medium text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#3B3874]">Cancelar</button>
+                <Button onClick={handleSavePocket} disabled={pocketSaving || !pocketName.trim()} className="h-11 px-7 rounded-full font-medium text-sm bg-primary text-white hover:bg-primary/90 disabled:opacity-40">{pocketSaving ? 'Salvando…' : 'Salvar'}</Button>
               </div>
             </div>
           </DialogContent>
@@ -9592,12 +9703,16 @@ export default function App() {
                 entries={savingsEntries}
                 banks={savingsBanks}
                 banksReady={savingsMode === 'table' && banksReady}
+                pockets={savingsPockets}
+                pocketsReady={savingsMode === 'table' && banksReady && pocketsReady}
                 month={currentDate}
                 onMonthChange={setCurrentDate}
-                onNew={(kind, bankId) => openSavings({ kind, bankId })}
+                onNew={(kind, bankId, pocketId) => openSavings({ kind, bankId, pocketId })}
                 onEdit={(e) => openSavings({ entry: e })}
                 onNewBank={() => openBank()}
                 onEditBank={(b) => openBank(b)}
+                onNewPocket={(bankId) => openPocket({ bankId })}
+                onEditPocket={(p) => openPocket({ pocket: p })}
               />
             </motion.div>
           )}

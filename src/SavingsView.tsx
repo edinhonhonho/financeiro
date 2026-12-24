@@ -16,9 +16,12 @@ export type SavingsEntry = {
   note: string;
   /** Banco onde está guardado (vazio = sem banco informado). */
   bankId?: string | null;
+  /** Caixinha dentro do banco (vazio = direto no banco). */
+  pocketId?: string | null;
 };
 
 export type SavingsBank = { id: string; name: string; color: string };
+export type SavingsPocket = { id: string; bankId: string; name: string };
 
 /** Cores para escolher ao cadastrar um banco. */
 export const BANK_COLORS = ['#8A05BE', '#FF7A00', '#EC0000', '#0B5FFF', '#00A859', '#F5B700', '#0F172A', '#8A7FF5'];
@@ -201,6 +204,7 @@ function SavingsHeatmap({ entries, month, onMonthChange }: { entries: SavingsEnt
 
 type Range = 6 | 12 | 0; // 0 = desde o primeiro registro
 type BankFilter = 'all' | 'none' | string;
+type PocketFilter = 'all' | 'none' | string;
 
 /**
  * Aba Poupança: quanto foi guardado, mês a mês, e a evolução do total — de todos
@@ -210,23 +214,32 @@ export function SavingsView({
   entries,
   banks,
   banksReady,
+  pockets = [],
+  pocketsReady = false,
   month,
   onMonthChange,
   onNew,
   onEdit,
   onNewBank,
-  onEditBank
+  onEditBank,
+  onNewPocket,
+  onEditPocket
 }: {
   entries: SavingsEntry[];
   banks: SavingsBank[];
   /** false = o SQL com bancos ainda não foi rodado. */
   banksReady: boolean;
+  pockets?: SavingsPocket[];
+  /** false = o SQL das caixinhas (supabase/savings_pockets.sql) ainda não foi rodado. */
+  pocketsReady?: boolean;
   month: Date;
   onMonthChange: (d: Date) => void;
-  onNew: (kind?: SavingsEntry['kind'], bankId?: string | null) => void;
+  onNew: (kind?: SavingsEntry['kind'], bankId?: string | null, pocketId?: string | null) => void;
   onEdit: (e: SavingsEntry) => void;
   onNewBank: () => void;
   onEditBank: (b: SavingsBank) => void;
+  onNewPocket?: (bankId: string) => void;
+  onEditPocket?: (p: SavingsPocket) => void;
 }) {
   const [range, setRange] = useState<Range>(0);
   const [bankFilter, setBankFilter] = useState<BankFilter>('all');
@@ -237,11 +250,29 @@ export function SavingsView({
   const activeFilter: BankFilter = bankFilter !== 'all' && bankFilter !== 'none' && !bankById.has(bankFilter) ? 'all' : bankFilter;
   const hasNoBank = entries.some(e => !e.bankId || !bankById.has(e.bankId));
 
-  const scoped = useMemo(() => entries.filter(e => {
+  // Caixinhas do banco selecionado. Trocar de banco volta para "todas as caixinhas".
+  const [pocketFilter, setPocketFilter] = useState<PocketFilter>('all');
+  const pocketById = useMemo(() => new Map(pockets.map(p => [p.id, p])), [pockets]);
+  const bankPockets = useMemo(() => (pocketsReady && activeFilter !== 'all' && activeFilter !== 'none' ? pockets.filter(p => p.bankId === activeFilter) : []), [pockets, pocketsReady, activeFilter]);
+  const activePocket: PocketFilter = pocketFilter !== 'all' && pocketFilter !== 'none' && !bankPockets.some(p => p.id === pocketFilter) ? 'all' : pocketFilter;
+  useEffect(() => { setPocketFilter('all'); }, [activeFilter]);
+
+  const inBank = useMemo(() => entries.filter(e => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'none') return !e.bankId || !bankById.has(e.bankId);
     return e.bankId === activeFilter;
   }), [entries, activeFilter, bankById]);
+  const scoped = useMemo(() => inBank.filter(e => {
+    if (activePocket === 'all') return true;
+    if (activePocket === 'none') return !e.pocketId || !pocketById.has(e.pocketId);
+    return e.pocketId === activePocket;
+  }), [inBank, activePocket, pocketById]);
+  // Saldo de cada caixinha do banco (e do que está direto no banco).
+  const pocketBalances = useMemo(() => {
+    const m = new Map<string, number>();
+    inBank.forEach(e => { const k = e.pocketId && pocketById.has(e.pocketId) ? e.pocketId : 'none'; m.set(k, round2((m.get(k) ?? 0) + signed(e))); });
+    return m;
+  }, [inBank, pocketById]);
 
   // Saldo de cada banco (para os chips e o resumo por banco).
   const balances = useMemo(() => {
@@ -306,7 +337,12 @@ export function SavingsView({
   const showBanks = banksReady;
   const filterBank = activeFilter !== 'all' && activeFilter !== 'none' ? bankById.get(activeFilter) : undefined;
   const newBankId = filterBank?.id ?? null;
-  const scopeLabel = activeFilter === 'all' ? '' : activeFilter === 'none' ? ' · sem banco' : ` · ${filterBank?.name ?? ''}`;
+  const filterPocket = activePocket !== 'all' && activePocket !== 'none' ? pocketById.get(activePocket) : undefined;
+  const newPocketId = filterPocket?.id ?? null;
+  const inBankTotal = sumMoney(inBank, e => signed(e));
+  const hasDirect = (pocketBalances.get('none') ?? 0) !== 0 || inBank.some(e => !e.pocketId || !pocketById.has(e.pocketId));
+  const scopeLabel = (activeFilter === 'all' ? '' : activeFilter === 'none' ? ' · sem banco' : ` · ${filterBank?.name ?? ''}`)
+    + (filterPocket ? ` › ${filterPocket.name}` : activePocket === 'none' ? ' › direto no banco' : '');
 
   const chip = (active: boolean) => cn(
     "h-9 px-3.5 rounded-full text-xs font-medium flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border",
@@ -386,6 +422,49 @@ export function SavingsView({
         </div>
       )}
 
+      {/* Caixinhas do banco selecionado */}
+      {showBanks && filterBank && pocketsReady && (
+        <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-4 sm:p-5 space-y-3" aria-label={`Caixinhas de ${filterBank.name}`}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-800 dark:text-[#EDE9E3]">Caixinhas</p>
+              <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5 truncate">
+                {bankPockets.length === 0 ? `Separe o valor guardado em ${filterBank.name}` : `${bankPockets.length} em ${filterBank.name} · toque para filtrar`}
+              </p>
+            </div>
+            <button type="button" onClick={() => onNewPocket?.(filterBank.id)} className="h-9 px-3.5 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform">
+              <Plus size={13} strokeWidth={3} /> Caixinha
+            </button>
+          </div>
+          {bankPockets.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[...bankPockets.map(p => ({ id: p.id, name: p.name, pocket: p as SavingsPocket | null })), ...(hasDirect ? [{ id: 'none', name: 'Direto no banco', pocket: null as SavingsPocket | null }] : [])].map(item => {
+                const v = pocketBalances.get(item.id) ?? 0;
+                const active = activePocket === item.id;
+                const share = filterBank && inBankTotal > 0 ? Math.max(0, Math.min(100, (v / inBankTotal) * 100)) : 0;
+                return (
+                  <div key={item.id} className={cn("relative rounded-2xl border transition-colors", active ? "border-primary bg-primary/5" : "border-slate-200/70 dark:border-white/[0.15] hover:border-primary/50")}>
+                    <button type="button" onClick={() => setPocketFilter(active ? 'all' : item.id)} aria-pressed={active} className="w-full text-left px-3.5 py-3 pr-11">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: filterBank.color }} />
+                        <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{item.name}</span>
+                      </span>
+                      <span className={cn("block text-base font-heading font-medium tracking-tighter tabular-nums mt-1", v < 0 ? "text-rose-500" : "text-slate-800 dark:text-[#EDE9E3]")}>{brl(v)}</span>
+                      <span className="block h-1 rounded-full bg-slate-100 dark:bg-[#46427F] mt-2 overflow-hidden"><span className="block h-full rounded-full" style={{ width: `${share}%`, backgroundColor: filterBank.color }} /></span>
+                    </button>
+                    {item.pocket && (
+                      <button type="button" onClick={() => onEditPocket?.(item.pocket!)} aria-label={`Editar ${item.name}`} title="Editar caixinha" className="absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-slate-100 dark:hover:bg-[#3B3874]">
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="bg-card rounded-[1.75rem] lg:rounded-[1.25rem] shadow-soft p-5 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-3">
           <div>
@@ -440,10 +519,10 @@ export function SavingsView({
         <div className="flex items-center justify-between gap-3 px-1">
           <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">Registros de {monthName}</p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onNew('yield', newBankId)} className="h-9 px-3.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
+            <button type="button" onClick={() => onNew('yield', newBankId, newPocketId)} className="h-9 px-3.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
               <TrendingUp size={14} strokeWidth={2.5} /> Rendimento
             </button>
-            <button type="button" onClick={() => onNew('deposit', newBankId)} className="h-9 px-4 rounded-full bg-primary text-white text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
+            <button type="button" onClick={() => onNew('deposit', newBankId, newPocketId)} className="h-9 px-4 rounded-full bg-primary text-white text-xs font-medium flex items-center gap-1.5 active:scale-95 transition-transform">
               <Plus size={14} strokeWidth={3} /> Registrar
             </button>
           </div>
@@ -457,6 +536,7 @@ export function SavingsView({
           <div className="space-y-2">
             {monthEntries.map(e => {
               const bank = e.bankId ? bankById.get(e.bankId) : undefined;
+              const pocket = e.pocketId ? pocketById.get(e.pocketId) : undefined;
               return (
                 <button
                   key={e.id}
@@ -470,7 +550,7 @@ export function SavingsView({
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-1.5 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
                       {format(parseISO(e.date), 'dd/MM/yyyy', { locale: ptBR })} · {e.kind === 'deposit' ? 'Guardado' : e.kind === 'yield' ? 'Rendimento' : 'Retirado'}
-                      {bank && <><span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: bank.color }} /><span className="truncate">{bank.name}</span></>}
+                      {bank && <><span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: bank.color }} /><span className="truncate">{bank.name}{pocket ? ` › ${pocket.name}` : ''}</span></>}
                     </span>
                     <span className="block text-base font-medium text-slate-800 dark:text-[#EDEAF9] tracking-tight truncate">{e.note || (e.kind === 'deposit' ? 'Poupança' : e.kind === 'yield' ? 'Rendimento' : 'Retirada da poupança')}</span>
                   </span>
