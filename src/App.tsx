@@ -7,6 +7,8 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Plus,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   ArrowUpCircle,
   ArrowDownCircle,
   Calendar as CalendarIcon,
@@ -820,16 +822,17 @@ function SearchBar({ value, onChange, placeholder, className }: { value: string;
   );
 }
 
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+function ToggleSwitch({ checked, onChange, small = false, label }: { checked: boolean; onChange: (value: boolean) => void; small?: boolean; label?: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cn("w-12 h-7 rounded-full transition-colors relative shrink-0", checked ? "bg-primary" : "bg-slate-200 dark:bg-[#57529A]")}
+      className={cn("rounded-full transition-colors relative shrink-0", small ? "w-8 h-[18px]" : "w-12 h-7", checked ? "bg-primary" : "bg-slate-200 dark:bg-[#57529A]")}
     >
-      <span className={cn("absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-sm transition-transform", checked && "translate-x-5")} />
+      <span className={cn("absolute rounded-full bg-white shadow-sm transition-transform", small ? "top-[3px] left-[3px] w-3 h-3" : "top-1 left-1 w-5 h-5", checked && (small ? "translate-x-3.5" : "translate-x-5"))} />
     </button>
   );
 }
@@ -1051,6 +1054,7 @@ export default function App() {
   const [cardSortBy, setCardSortBy] = useState<'date' | 'amount'>('date');
   const [cardSortDir, setCardSortDir] = useState<'desc' | 'asc'>('desc');
   // "Mostrar somente meus gastos": nas faturas com compras divididas, tira a parte das outras pessoas.
+  const [showAllOpen, setShowAllOpen] = useState(false);
   const [cardOnlyMine, setCardOnlyMine] = useState<boolean>(() => {
     try { return localStorage.getItem('card-only-mine') === '1'; } catch { return false; }
   });
@@ -4430,7 +4434,7 @@ export default function App() {
     return orig;
   };
 
-  const handleConfirmTransaction = async (id: string, actualAmount: number, actualDate: string, referenceDate?: string) => {
+  const handleConfirmTransaction = async (id: string, actualAmount: number, actualDate: string, referenceDate?: string, finalPayment = false) => {
     if (!user || !requireOnline('Marcar como pago')) return;
     try {
       if (id.startsWith('bill-')) {
@@ -4465,14 +4469,20 @@ export default function App() {
         await Promise.all(idsToConfirm.map(txId => api.updateTransaction(txId, { status: 'actual', actualDate })));
       } else {
         const orig = partialPayOriginal(transactions.find(x => x.id === id) ?? null);
-        if (orig && actualAmount > 0.004 && actualAmount < orig.amount - 0.004) {
+        // Em lançamentos com pessoa, o valor que vale é o da associação (assignments): acompanha o valor pago.
+        const withAmount = (amount: number) => (orig && (orig.assignments ?? []).length > 0
+          ? { assignments: orig.assignments.map(a => ({ ...a, amount })) }
+          : {});
+        if (orig && !finalPayment && actualAmount > 0.004 && actualAmount < orig.amount - 0.004) {
           // Pagamento parcial: o restante continua em aberto num lançamento novo.
           const { id: _oldId, createdAt: _c, updatedAt: _u, pendingSync: _p, ...rest } = orig as Transaction & { createdAt?: string; updatedAt?: string };
+          const remaining = round2(orig.amount - actualAmount);
           await api.insertTransactions([{
             ...rest,
             id: api.newTransactionId(),
             userId: user.id,
-            amount: round2(orig.amount - actualAmount),
+            amount: remaining,
+            ...withAmount(remaining),
             status: 'planned',
             actualDate: null,
             sharedPaidAt: null
@@ -4481,7 +4491,8 @@ export default function App() {
         await api.updateTransaction(id, {
           status: 'actual',
           amount: actualAmount,
-          actualDate: actualDate
+          actualDate: actualDate,
+          ...withAmount(actualAmount)
         });
       }
       await loadTransactions();
@@ -4621,6 +4632,9 @@ export default function App() {
   };
 
   const [confirmingTransaction, setConfirmingTransaction] = useState<Transaction | null>(null);
+  // Pessoas: valor menor que o original = pagamento parcial (restante em aberto) ou pagamento final (quita com este valor).
+  const [confirmFinal, setConfirmFinal] = useState(false);
+  useEffect(() => { setConfirmFinal(false); }, [confirmingTransaction?.id]);
   const [confirmAmount, setConfirmAmount] = useState<number>(0);
   const [confirmDate, setConfirmDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
 
@@ -6078,14 +6092,27 @@ export default function App() {
                   const orig = partialPayOriginal(confirmingTransaction);
                   if (!orig) return null;
                   const rest = round2(orig.amount - confirmAmount);
-                  return rest > 0.004 && confirmAmount > 0.004 ? (
-                    <p className="text-xs font-normal text-amber-600 dark:text-amber-400 ml-1 leading-relaxed">
-                      Pagamento parcial: os {formatBRL(rest)} restantes continuam em aberto.
-                    </p>
-                  ) : (
-                    <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
-                      Foi só uma parte? Diminua o valor: o restante continua em aberto.
-                    </p>
+                  if (!(rest > 0.004 && confirmAmount > 0.004)) return null;
+                  return (
+                    <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#3B3874]">
+                        {([[false, 'Pagamento parcial'], [true, 'Pagamento final']] as const).map(([value, label]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => setConfirmFinal(value)}
+                            className={cn("h-9 rounded-lg text-xs font-medium transition-all", confirmFinal === value ? "bg-white dark:bg-[#57529A] text-primary shadow-sm" : "text-slate-500 dark:text-[#B4B0D8]")}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
+                        {confirmFinal
+                          ? `Quita este lançamento com ${formatBRL(confirmAmount)} (o original era ${formatBRL(orig.amount)}). Nada fica em aberto.`
+                          : `Os ${formatBRL(rest)} restantes continuam em aberto.`}
+                      </p>
+                    </div>
                   );
                 })()}
               </div>
@@ -6103,11 +6130,11 @@ export default function App() {
             <div className="pt-4 space-y-3">
               <Button className="w-full h-14 rounded-full font-medium text-lg bg-primary hover:bg-primary/90 transition-all active:scale-95" onClick={() => {
                 if (confirmingTransaction) {
-                  handleConfirmTransaction(confirmingTransaction.id, confirmAmount, confirmDate, confirmingTransaction.date);
+                  handleConfirmTransaction(confirmingTransaction.id, confirmAmount, confirmDate, confirmingTransaction.date, confirmFinal);
                   setConfirmingTransaction(null);
                 }
               }}>
-                {(() => { const o = partialPayOriginal(confirmingTransaction); return o && confirmAmount > 0.004 && confirmAmount < o.amount - 0.004; })()
+                {(() => { const o = partialPayOriginal(confirmingTransaction); return o && !confirmFinal && confirmAmount > 0.004 && confirmAmount < o.amount - 0.004; })()
                   ? (confirmingTransaction?.type === 'income' ? 'Confirmar recebimento parcial' : 'Confirmar pagamento parcial')
                   : confirmingTransaction?.type === 'income' ? 'Confirmar recebimento' : (confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Confirmar pagamento' : 'Confirmar pagamento')}
               </Button>
@@ -8494,7 +8521,7 @@ export default function App() {
                 </ShadcnCard>
 
                 <ShadcnCard className="border-none shadow-soft rounded-2xl bg-white dark:bg-[#312E68] py-0 gap-0 lg:flex-1">
-                  <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-start">
+                  <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-stretch">
                     <div>
                     <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] mb-3">Principais categorias de despesas</h3>
                     {chartData.length === 0 ? (
@@ -8548,7 +8575,7 @@ export default function App() {
                       );
                     })()}
                     </div>
-                    <div className="mt-5 pt-5 border-t border-slate-100 dark:border-white/5 lg:mt-0 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-8">
+                    <div className="mt-5 pt-5 border-t border-slate-100 dark:border-white/5 lg:mt-0 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-8 lg:flex lg:flex-col">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Orçamentos</h3>
                   <button type="button" onClick={() => setIsCategoriasOpen(true)} className="text-xs font-medium text-primary">
@@ -8559,25 +8586,25 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsCategoriasOpen(true)}
-                    className="w-full bg-slate-50 dark:bg-[#3B3874] rounded-2xl p-4 text-left flex items-center gap-4"
+                    className="w-full bg-slate-50 dark:bg-[#3B3874] rounded-2xl p-4 text-left flex items-center gap-4 lg:flex-1"
                   >
                     <span className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><PieChartIcon size={20} /></span>
                     <span className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2]">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui.</span>
                   </button>
                 ) : (
-                  <div className="grid gap-4">
+                  <div className="flex flex-col gap-3 lg:flex-1 lg:min-h-0">
                     {budgetProgress.map(({ category, spent, budget, pct }) => {
                       const tone = pct >= 1 ? 'bg-rose-500' : pct >= 0.8 ? 'bg-amber-500' : 'bg-primary';
                       const left = budget - spent;
                       return (
-                        <div key={category.id} className="space-y-1.5">
+                        <div key={category.id} className="rounded-2xl bg-slate-50 dark:bg-[#3B3874]/60 px-4 py-3 space-y-1.5 lg:flex-1 lg:flex lg:flex-col lg:justify-center lg:max-h-44">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{category.icon} {category.name}</span>
                             <span className={cn("text-[11px] font-medium shrink-0", pct >= 1 ? "text-rose-500 dark:text-rose-400" : pct >= 0.8 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-[#B4B0D8]")}>
                               {formatPercent(pct)}
                             </span>
                           </div>
-                          <div className="h-2 rounded-full bg-slate-100 dark:bg-[#3B3874] overflow-hidden">
+                          <div className="h-2 rounded-full bg-white dark:bg-[#312E68] overflow-hidden">
                             <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                           </div>
                           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
@@ -8587,6 +8614,14 @@ export default function App() {
                         </div>
                       );
                     })}
+                    {/* Os cartões crescem para acompanhar a altura da lista de categorias ao lado. */}
+                    <button
+                      type="button"
+                      onClick={() => setIsCategoriasOpen(true)}
+                      className="hidden lg:flex h-11 shrink-0 rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#57529A] items-center justify-center gap-2 text-xs font-medium text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary transition-colors"
+                    >
+                      <Plus size={14} strokeWidth={2.5} /> Orçar outra categoria
+                    </button>
                   </div>
                 )}
                     </div>
@@ -9578,12 +9613,9 @@ export default function App() {
                                     )}
                                   </div>
                                   {hasSplit && (
-                                    <div className="flex items-center justify-between gap-3 bg-card rounded-2xl shadow-soft px-4 py-3">
-                                      <div className="min-w-0">
-                                        <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Mostrar somente meus gastos</p>
-                                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">Tira a parte que outras pessoas dividiram com você.</p>
-                                      </div>
-                                      <ToggleSwitch checked={cardOnlyMine} onChange={setCardOnlyMine} />
+                                    <div className="flex items-center gap-2 ml-2">
+                                      <ToggleSwitch small label="Mostrar somente meus gastos" checked={cardOnlyMine} onChange={setCardOnlyMine} />
+                                      <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]" title="Tira a parte que outras pessoas dividiram com você">Mostrar somente meus gastos</span>
                                     </div>
                                   )}
                                   {cardBillItems.length > 0 && (
@@ -10182,17 +10214,29 @@ export default function App() {
                                   )}
                                 </div>
 
-                                {hasAnyOpen && (
-                                  <div className="bg-card rounded-2xl shadow-soft px-5 py-4 space-y-2">
+                                {hasAnyOpen && !showAllOpen && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAllOpen(true)}
+                                    className="ml-2 flex items-center gap-1 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] hover:text-primary transition-colors self-start"
+                                  >
+                                    <ChevronDown size={12} strokeWidth={2.5} /> Ver total em aberto de todos os meses
+                                  </button>
+                                )}
+                                {hasAnyOpen && showAllOpen && (
+                                  <div className="rounded-2xl border border-slate-200/70 dark:border-white/[0.12] px-4 py-3 space-y-1.5">
+                                    <button type="button" onClick={() => setShowAllOpen(false)} className="w-full flex items-center justify-between gap-2 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] hover:text-primary transition-colors">
+                                      <span>Total em aberto · todos os meses</span>
+                                      <ChevronUp size={12} strokeWidth={2.5} />
+                                    </button>
                                     <div className="flex items-start justify-between gap-3">
                                       <div className="min-w-0">
-                                        <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">Total em aberto · todos os meses</p>
                                         <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                           {allCharges.pending.length + allCharges.payablePending.length} {allCharges.pending.length + allCharges.payablePending.length === 1 ? 'item' : 'itens'} em {openMonths} {openMonths === 1 ? 'mês' : 'meses'}
                                         </p>
                                       </div>
                                       <div className="text-right shrink-0">
-                                        <p className={cn("text-xl font-heading font-medium tracking-tighter tabular-nums", allCharges.balance > 0 ? "text-emerald-500" : allCharges.balance < 0 ? "text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]")}>
+                                        <p className={cn("text-base font-heading font-medium tracking-tighter tabular-nums", allCharges.balance > 0 ? "text-emerald-500" : allCharges.balance < 0 ? "text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]")}>
                                           {brl(Math.abs(allCharges.balance))}
                                         </p>
                                         <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">

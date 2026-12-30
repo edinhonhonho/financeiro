@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 import { sumMoney, formatBRL, formatPercent } from './format';
 
@@ -51,10 +52,12 @@ export function ExpenseSankey({
   flows: ExpenseFlow[];
   categoryColor: (name: string) => string;
 }) {
+  // Por padrão só a divisão do mês (Despesas, Sobra, Poupado); o detalhamento das despesas abre sob demanda.
+  const [expanded, setExpanded] = useState(false);
   const model = useMemo(() => {
-    const targets: NodeData[] = groupCategories(flows.map(f => ({ name: f.category, value: f.value }))).map(g => ({ name: g.name, color: g.isOther ? '#9C93BE' : categoryColor(g.name), real: g.value }));
+    const targets: NodeData[] = !expanded ? [] : groupCategories(flows.map(f => ({ name: f.category, value: f.value }))).map(g => ({ name: g.name, color: g.isOther ? '#9C93BE' : categoryColor(g.name), real: g.value }));
 
-    const expenses = sumMoney(targets, t => t.real);
+    const expenses = sumMoney(groupCategories(flows.map(f => ({ name: f.category, value: f.value }))), t => t.value);
     const savedPos = Math.max(0, saved);
     const withdrawn = Math.max(0, -saved);
     const available = Math.max(0, income) + Math.max(0, credits) + withdrawn;
@@ -78,9 +81,9 @@ export function ExpenseSankey({
     const midStart = sources.length;
     const catStart = midStart + mid.length;
     const sinkIndex = catStart + targets.length;
-    const nodes: NodeData[] = [...sources, ...mid, ...targets, { name: SINK, color: 'transparent', real: 0 }];
+    const nodes: NodeData[] = [...sources, ...mid, ...targets, ...(expanded ? [{ name: SINK, color: 'transparent', real: 0 }] : [])];
     const links: Array<{ source: number; target: number; value: number }> = [];
-    const minFlow = totalFlow * 0.004;
+    const minFlow = totalFlow * 0.012;
     // Cada fonte de receita se divide entre Despesas, Sobra e Poupado na proporção do mês.
     mid.forEach((m, mi) => {
       const v = m.always && m.real < minFlow ? minFlow : m.real;
@@ -93,17 +96,28 @@ export function ExpenseSankey({
     // Despesas → categorias.
     targets.forEach((t, ti) => { if (t.real > 0) links.push({ source: midStart, target: catStart + ti, value: t.real }); });
     // Sobra e Poupado não têm destino: um destino invisível os mantém na coluna do meio (o gráfico joga para a última coluna quem não tem saída).
-    mid.forEach((m, mi) => { if (m.name !== 'Despesas') links.push({ source: midStart + mi, target: sinkIndex, value: totalFlow * 0.0005 }); });
+    if (expanded) mid.forEach((m, mi) => { if (m.name !== 'Despesas') links.push({ source: midStart + mi, target: sinkIndex, value: totalFlow * 0.0005 }); });
     return { data: { nodes, links }, totalFlow, sourceCount: sources.length };
-  }, [income, credits, incomeSources, saved, flows, categoryColor]);
+  }, [income, credits, incomeSources, saved, flows, categoryColor, expanded]);
 
   if (!model) {
     return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem receitas nem despesas neste mês.</p>;
   }
 
-  const height = Math.max(320, Math.min(560, 150 + model.data.nodes.length * 22));
+  const height = expanded ? Math.max(320, Math.min(560, 150 + model.data.nodes.length * 22)) : 300;
 
   return (
+    <div>
+    <div className="flex justify-end -mt-1 mb-1">
+      <button
+        type="button"
+        onClick={() => setExpanded(v => !v)}
+        className="flex items-center gap-1 h-8 px-3 rounded-full text-[11px] font-medium text-slate-500 dark:text-[#C0BCE2] hover:text-primary hover:bg-primary/10 transition-colors"
+      >
+        {expanded ? <ChevronUp size={13} strokeWidth={2.5} /> : <ChevronDown size={13} strokeWidth={2.5} />}
+        {expanded ? 'Ocultar detalhamento das despesas' : 'Ver detalhamento das despesas'}
+      </button>
+    </div>
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <Sankey
@@ -111,7 +125,7 @@ export function ExpenseSankey({
           nodePadding={16}
           nodeWidth={12}
           linkCurvature={0.5}
-          margin={{ top: 10, right: 230, bottom: 22, left: 210 }}
+          margin={{ top: 10, right: expanded ? 230 : 160, bottom: 22, left: 210 }}
           sort={false}
           node={(p: any) => {
             const node = p.payload as NodeData & { depth: number };
@@ -122,17 +136,9 @@ export function ExpenseSankey({
             const h = Math.max(3, p.height);
             const twoLines = h >= 30;
             const cls = "stroke-white dark:stroke-[#312E68]";
-            // Coluna do meio: as faixas das categorias passam por trás dos nomes, então eles ganham um fundo (senão o texto some no meio das faixas).
-            const isMid = node.depth === 1;
-            const valueText = `${brl(node.real)}${isSource ? '' : ` · ${pct}`}`;
-            const labelW = twoLines ? Math.max(node.name.length * 7, valueText.length * 6.2) + 18 : (node.name.length + valueText.length) * 6.3 + 30;
-            const labelH = twoLines ? 38 : 20;
             return (
               <g>
                 <rect x={p.x} y={p.y} width={p.width} height={h} rx={4} fill={node.color} />
-                {isMid && (
-                  <rect x={labelX - 5} y={p.y + h / 2 - labelH / 2} width={labelW} height={labelH} rx={8} className="fill-white/95 dark:fill-[#312E68]/95 stroke-slate-200/70 dark:stroke-white/10" strokeWidth={1} />
-                )}
                 {twoLines ? (
                   <>
                     <text x={labelX} y={p.y + h / 2 - 2} textAnchor={isSource ? 'end' : 'start'} fontSize={12} fontWeight={500} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
@@ -170,7 +176,7 @@ export function ExpenseSankey({
                   d={`M${sourceX},${sourceY}C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
                   fill="none"
                   stroke={`url(#${id})`}
-                  strokeWidth={Math.max(1, linkWidth)}
+                  strokeWidth={Math.max(2.5, linkWidth)}
                   strokeOpacity={0.35}
                   className="transition-[stroke-opacity] hover:[stroke-opacity:0.6]"
                 />
@@ -184,6 +190,7 @@ export function ExpenseSankey({
           />
         </Sankey>
       </ResponsiveContainer>
+    </div>
     </div>
   );
 }
