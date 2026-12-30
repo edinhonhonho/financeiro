@@ -103,7 +103,7 @@ export function ExpenseSankey({
     return <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8] text-center py-12">Sem receitas nem despesas neste mês.</p>;
   }
 
-  const height = expanded ? Math.max(320, Math.min(560, 150 + model.data.nodes.length * 22)) : 300;
+  const height = expanded ? Math.max(350, Math.min(590, 180 + model.data.nodes.length * 22)) : 330;
 
   return (
     <div style={{ height }}>
@@ -113,7 +113,7 @@ export function ExpenseSankey({
           nodePadding={16}
           nodeWidth={12}
           linkCurvature={0.5}
-          margin={{ top: 10, right: expanded ? 230 : 160, bottom: 22, left: 210 }}
+          margin={{ top: 44, right: expanded ? 230 : 160, bottom: 22, left: 210 }}
           sort={false}
           node={(p: any) => {
             const node = p.payload as NodeData & { depth: number };
@@ -124,9 +124,10 @@ export function ExpenseSankey({
             const h = Math.max(3, p.height);
             const twoLines = h >= 30;
             const cls = "stroke-white dark:stroke-[#312E68]";
-            // O botão de detalhar mora no próprio fluxo: um chip logo abaixo do nome de Despesas.
-            const chipW = expanded ? 132 : 138;
-            const chipY = twoLines ? p.y + h / 2 + 22 : p.y + h / 2 + 12;
+            // O botão de detalhar fica como cabeçalho da coluna do meio, acima do nó de Despesas (sem tocar nos fluxos).
+            const chipW = expanded ? 128 : 134;
+            const chipX = p.x + p.width / 2 - chipW / 2;
+            const chipY = p.y - 34;
             const toggle = () => setExpanded(v => !v);
             return (
               <g>
@@ -140,10 +141,10 @@ export function ExpenseSankey({
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
                     className="cursor-pointer outline-none group"
                   >
-                    <rect x={labelX - 1} y={chipY} width={chipW} height={26} rx={13} className="fill-white dark:fill-[#3B3874] stroke-primary/30 group-hover:stroke-primary/70 group-focus-visible:stroke-primary transition-colors" strokeWidth={1} />
-                    <circle cx={labelX + 13} cy={chipY + 13} r={8} className="fill-primary/15" />
-                    <path d={expanded ? `M${labelX + 9.5},${chipY + 13}h7` : `M${labelX + 9.5},${chipY + 13}h7M${labelX + 13},${chipY + 9.5}v7`} className="stroke-primary" strokeWidth={1.6} strokeLinecap="round" fill="none" />
-                    <text x={labelX + 28} y={chipY + 17} fontSize={11} fontWeight={500} className="fill-primary">{expanded ? 'Recolher detalhes' : 'Detalhar despesas'}</text>
+                    <rect x={chipX} y={chipY} width={chipW} height={26} rx={13} className="fill-white dark:fill-[#3B3874] stroke-primary/30 group-hover:stroke-primary/70 group-focus-visible:stroke-primary transition-colors" strokeWidth={1} />
+                    <circle cx={chipX + 14} cy={chipY + 13} r={8} className="fill-primary/15" />
+                    <path d={expanded ? `M${chipX + 10.5},${chipY + 13}h7` : `M${chipX + 10.5},${chipY + 13}h7M${chipX + 14},${chipY + 9.5}v7`} className="stroke-primary" strokeWidth={1.6} strokeLinecap="round" fill="none" />
+                    <text x={chipX + 29} y={chipY + 17} fontSize={11} fontWeight={500} className="fill-primary">{expanded ? 'Recolher detalhes' : 'Detalhar despesas'}</text>
                   </g>
                 )}
                 {twoLines ? (

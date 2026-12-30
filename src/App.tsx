@@ -313,6 +313,11 @@ const billAmount = (t: Transaction) => (isCardRefund(t) ? -t.amount : t.amount);
 /** Compra no cartão que já foi paga por fora (antecipada): não faz parte do que falta pagar na fatura. */
 const isPrepaidPurchase = (t: Pick<Transaction, 'type' | 'status' | 'category'>) => t.type === 'card_purchase' && t.status === 'actual' && !isCardRefund(t);
 
+/** Pagamento parcial da fatura: valor abatido antes de quitar. Não marca a fatura como paga. */
+const PARTIAL_BILL_LABEL = 'Pagamento parcial';
+const isPartialBillPayment = (t: Pick<Transaction, 'type' | 'category' | 'description'>) =>
+  t.type === 'expense' && (t.category === 'Fatura Cartão' || t.category === 'Fatura cartão') && t.description.startsWith(PARTIAL_BILL_LABEL);
+
 /** Quanto de uma compra outras pessoas me devem (a parte delas), pelas associações ou pela pessoa única do lançamento. */
 const othersShareOf = (t: Transaction): number => {
   if (t.type === 'income' || isCardRefund(t)) return 0;
@@ -2095,11 +2100,16 @@ export default function App() {
   };
 
   /** Fatura sintética de um cartão num mês (soma das compras cuja competência cai nesse mês). */
-  const computeCardBill = (card: Card, month: Date): Transaction => {
+  const computeCardBill = (card: Card, month: Date, net = false): Transaction => {
     let amount = sumMoney(transactions
       .filter(t => t.type === 'card_purchase' && t.cardId === card.id && !isPrepaidPurchase(t) && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === format(month, 'yyyy-MM'))
       , t => billAmount(t));
     amount = Math.max(0, round2(amount)); // estorno maior que as compras: fatura zerada
+    if (net) {
+      // O que já foi abatido em pagamentos parciais não falta pagar.
+      const partial = sumMoney(transactions.filter(t => isPartialBillPayment(t) && t.status === 'actual' && t.cardId === card.id && format(parseISO(t.date), 'yyyy-MM') === format(month, 'yyyy-MM')), t => t.amount);
+      amount = Math.max(0, round2(amount - partial));
+    }
 
     const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
     const dueDay = card.dueDay ? Math.min(Number(card.dueDay), daysInMonth) : daysInMonth;
@@ -2123,6 +2133,7 @@ export default function App() {
   /** Verifica se a fatura de um cartão num mês já foi paga (existe um lançamento "Pagamento Fatura"). */
   const isCardBillPaid = (cardId: string, month: Date) => transactions.some(t =>
     t.type === 'expense' &&
+    !isPartialBillPayment(t) &&
     t.status === 'actual' &&
     t.cardId === cardId &&
     (t.category === 'Fatura Cartão' || t.category === 'Fatura cartão') &&
@@ -2302,7 +2313,7 @@ export default function App() {
     // Calculate card bills for 'despesas' tab if grouped by date or category
     if (activeTab === 'despesas') {
       const cardBills: Transaction[] = cards
-        .map(card => computeCardBill(card, currentDate))
+        .map(card => computeCardBill(card, currentDate, true))
         .filter(bill => bill.amount > 0);
       
       list = [...list, ...cardBills];
@@ -2450,7 +2461,7 @@ export default function App() {
   // sub-abas "Movimentações" / "A pagar" / "A receber" no estilo da referência).
   const movimentacoesLists: { all: Transaction[]; aPagar: Transaction[]; aReceber: Transaction[] } = useMemo(() => {
     const cardBills: Transaction[] = cards
-      .map(card => computeCardBill(card, currentDate))
+      .map(card => computeCardBill(card, currentDate, true))
       .filter(bill => bill.amount > 0 && !isCardBillPaid(bill.cardId as string, currentDate));
 
     // Igual à fatura do cartão: agrupa as pendências de cada pessoa (100%
@@ -4401,16 +4412,21 @@ export default function App() {
     return orig;
   };
 
+  /** Valor-base do pagamento parcial: o lançamento (com pessoa) ou a fatura do cartão que falta pagar. */
+  const partialBase = (t: Transaction | null): Transaction | null => (t && t.id.startsWith('bill-') ? t : partialPayOriginal(t));
+
   const handleConfirmTransaction = async (id: string, actualAmount: number, actualDate: string, referenceDate?: string, finalPayment = false) => {
     if (!user || !requireOnline('Marcar como pago')) return;
     try {
       if (id.startsWith('bill-')) {
         const cardId = id.replace('bill-', '');
         const card = cards.find(c => c.id === cardId);
+        const billBase = card ? computeCardBill(card, referenceDate ? parseISO(referenceDate) : currentDate, true).amount : 0;
+        const isPartial = !finalPayment && actualAmount > 0.004 && actualAmount < billBase - 0.004;
         await api.insertTransactions([{
           id: api.newTransactionId(),
           userId: user.id,
-          description: `Fatura ${card?.name || ''}`.trim(),
+          description: `${isPartial ? `${PARTIAL_BILL_LABEL} ` : ''}Fatura ${card?.name || ''}`.trim(),
           amount: actualAmount,
           date: referenceDate || actualDate, // mês de referência da fatura (bate com getTransactionEffectiveMonth)
           actualDate: actualDate, // dia em que o pagamento realmente aconteceu
@@ -6056,7 +6072,7 @@ export default function App() {
                   </div>
                 </div>
                 {(() => {
-                  const orig = partialPayOriginal(confirmingTransaction);
+                  const orig = partialBase(confirmingTransaction);
                   if (!orig) return null;
                   const rest = round2(orig.amount - confirmAmount);
                   if (!(rest > 0.004 && confirmAmount > 0.004)) return null;
@@ -6076,8 +6092,12 @@ export default function App() {
                       </div>
                       <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
                         {confirmFinal
-                          ? `Quita este lançamento com ${formatBRL(confirmAmount)} (o original era ${formatBRL(orig.amount)}). Nada fica em aberto.`
-                          : `Os ${formatBRL(rest)} restantes continuam em aberto.`}
+                          ? (confirmingTransaction?.id.startsWith('bill-')
+                            ? `Quita a fatura com ${formatBRL(confirmAmount)} (faltavam ${formatBRL(orig.amount)}). Nada fica em aberto.`
+                            : `Quita este lançamento com ${formatBRL(confirmAmount)} (o original era ${formatBRL(orig.amount)}). Nada fica em aberto.`)
+                          : (confirmingTransaction?.id.startsWith('bill-')
+                            ? `Abate ${formatBRL(confirmAmount)} da fatura. Faltam ${formatBRL(rest)} para quitar.`
+                            : `Os ${formatBRL(rest)} restantes continuam em aberto.`)}
                       </p>
                     </div>
                   );
@@ -6101,7 +6121,7 @@ export default function App() {
                   setConfirmingTransaction(null);
                 }
               }}>
-                {(() => { const o = partialPayOriginal(confirmingTransaction); return o && !confirmFinal && confirmAmount > 0.004 && confirmAmount < o.amount - 0.004; })()
+                {(() => { const o = partialBase(confirmingTransaction); return o && !confirmFinal && confirmAmount > 0.004 && confirmAmount < o.amount - 0.004; })()
                   ? (confirmingTransaction?.type === 'income' ? 'Confirmar recebimento parcial' : 'Confirmar pagamento parcial')
                   : confirmingTransaction?.type === 'income' ? 'Confirmar recebimento' : (confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Confirmar pagamento' : 'Confirmar pagamento')}
               </Button>
@@ -9461,9 +9481,9 @@ export default function App() {
                           <div className="space-y-3" id="fatura-detalhes">
                             {(() => {
                               const startPay = () => {
-                                const bill = computeCardBill(activeCard, selectedBillDate);
+                                const bill = computeCardBill(activeCard, selectedBillDate, true);
                                 setConfirmingTransaction(bill);
-                                setConfirmAmount(billTotal);
+                                setConfirmAmount(bill.amount);
                                 setConfirmDate(format(new Date(), 'yyyy-MM-dd'));
                               };
                               const brl = formatBRL;
@@ -9471,6 +9491,9 @@ export default function App() {
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
                               const diff = round2(paidAmount - billTotal);
+                              const partialPaid = sumMoney(transactions
+                                .filter(t => isPartialBillPayment(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
+                                , t => t.amount);
                               // Compras divididas: o toggle só aparece quando a fatura do mês tem alguma.
                               const hasSplit = cardBillItems.some(t => othersShareOf(t) > 0.004);
                               const onlyMine = hasSplit && cardOnlyMine;
@@ -9566,6 +9589,11 @@ export default function App() {
                                     {onlyMine && (
                                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                         Só a sua parte · fatura completa: {brl(billTotal)}
+                                      </p>
+                                    )}
+                                    {!billPaid && partialPaid > 0.004 && (
+                                      <p className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                        {brl(partialPaid)} já pagos em pagamento parcial · faltam {brl(Math.max(0, round2(billTotal - partialPaid)))}
                                       </p>
                                     )}
                                     {prepaidTotal > 0.004 && (
