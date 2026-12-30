@@ -415,71 +415,38 @@ function extractErrorMessage(err: unknown): string {
   return String(err);
 }
 
+/** Ícone de cartão do app (retângulo com tarja), na cor do cartão. */
+function CardGlyph({ color, className }: { color?: string; className?: string }) {
+  return (
+    <svg width="15" height="11" viewBox="0 0 15 11" aria-hidden="true" className={cn("shrink-0", className)}>
+      <rect width="15" height="11" rx="2.5" fill={color || '#94A3B8'} />
+      <rect y="3" width="15" height="2" fill="#fff" fillOpacity="0.6" />
+    </svg>
+  );
+}
+
 function DateField({
   value,
   onChange,
-  className,
-  placeholder = 'Selecionar data'
+  className
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
   placeholder?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const selected = value ? parseISO(value) : undefined;
-  const formatted = selected && isValid(selected) ? format(selected, 'dd/MM/yyyy') : '';
-  const [text, setText] = useState(formatted);
-  useEffect(() => { setText(formatted); }, [formatted]);
-
-  const handleType = (raw: string) => {
-    const digits = raw.replace(/\D/g, '').slice(0, 8);
-    const masked = digits.length > 4 ? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
-      : digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
-    setText(masked);
-    if (digits.length === 8) {
-      const parsed = parse(masked, 'dd/MM/yyyy', new Date());
-      if (isValid(parsed)) onChange(format(parsed, 'yyyy-MM-dd'));
-    }
-  };
-
+  // Mesmo campo do lançamento em lote: dia, mês e ano em partes (←/→ trocam de parte, ↑/↓ ajustam).
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div
-        className={cn(
-          "h-11 rounded-lg border-none bg-slate-50 dark:bg-[#3B3874] focus-within:bg-white dark:focus-within:bg-[#312E68] font-normal text-sm px-4 flex items-center gap-2 text-left w-full transition-all",
-          className
-        )}
-      >
-        <PopoverTrigger render={
-          <button type="button" className="shrink-0 flex items-center" aria-label="Abrir calendário">
-            <CalendarIcon size={15} className="text-slate-400 dark:text-[#B4B0D8]" />
-          </button>
-        } />
-        <input
-          type="text"
-          inputMode="numeric"
-          value={text}
-          placeholder="dd/mm/aaaa"
-          onChange={(e) => handleType(e.target.value)}
-          onBlur={() => setText(formatted)}
-          className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-[#B4B0D8] placeholder:font-medium"
-        />
-      </div>
-      <PopoverContent className="w-auto p-2 rounded-2xl border-none shadow-deep bg-white dark:bg-[#312E68] z-[80]">
-        <Calendar
-          mode="single"
-          selected={selected}
-          locale={ptBR}
-          onSelect={(date) => {
-            if (date) {
-              onChange(format(date, 'yyyy-MM-dd'));
-              setOpen(false);
-            }
-          }}
-        />
-      </PopoverContent>
-    </Popover>
+    <SegmentedDateInput
+      value={value}
+      // Só avisa quando a data está completa e válida (parcial não zera o valor).
+      onChange={(iso) => { if (iso) onChange(iso); }}
+      className={cn(
+        "h-11 rounded-lg border-none bg-slate-50 dark:bg-[#3B3874] focus-within:bg-white dark:focus-within:bg-[#312E68] font-normal text-sm pl-4 pr-2 w-full transition-all",
+        className
+      )}
+      inputClassName="bg-transparent outline-none text-sm font-normal text-slate-700 dark:text-[#EDEAF9]"
+    />
   );
 }
 
@@ -8521,7 +8488,7 @@ export default function App() {
                 </ShadcnCard>
 
                 <ShadcnCard className="border-none shadow-soft rounded-2xl bg-white dark:bg-[#312E68] py-0 gap-0 lg:flex-1">
-                  <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-stretch">
+                  <CardContent className="px-5 py-4 lg:grid lg:grid-cols-2 lg:gap-8 lg:items-start">
                     <div>
                     <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] mb-3">Principais categorias de despesas</h3>
                     {chartData.length === 0 ? (
@@ -8575,7 +8542,7 @@ export default function App() {
                       );
                     })()}
                     </div>
-                    <div className="mt-5 pt-5 border-t border-slate-100 dark:border-white/5 lg:mt-0 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-8 lg:flex lg:flex-col">
+                    <div className="mt-5 pt-5 border-t border-slate-100 dark:border-white/5 lg:mt-0 lg:pt-0 lg:border-t-0 lg:border-l lg:pl-8">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Orçamentos</h3>
                   <button type="button" onClick={() => setIsCategoriasOpen(true)} className="text-xs font-medium text-primary">
@@ -8586,25 +8553,25 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsCategoriasOpen(true)}
-                    className="w-full bg-slate-50 dark:bg-[#3B3874] rounded-2xl p-4 text-left flex items-center gap-4 lg:flex-1"
+                    className="w-full bg-slate-50 dark:bg-[#3B3874] rounded-2xl p-4 text-left flex items-center gap-4"
                   >
                     <span className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><PieChartIcon size={20} /></span>
                     <span className="text-sm font-normal text-slate-500 dark:text-[#C0BCE2]">Defina quanto quer gastar por mês em cada categoria e acompanhe aqui.</span>
                   </button>
                 ) : (
-                  <div className="flex flex-col gap-3 lg:flex-1 lg:min-h-0">
+                  <div className="grid gap-4">
                     {budgetProgress.map(({ category, spent, budget, pct }) => {
                       const tone = pct >= 1 ? 'bg-rose-500' : pct >= 0.8 ? 'bg-amber-500' : 'bg-primary';
                       const left = budget - spent;
                       return (
-                        <div key={category.id} className="rounded-2xl bg-slate-50 dark:bg-[#3B3874]/60 px-4 py-3 space-y-1.5 lg:flex-1 lg:flex lg:flex-col lg:justify-center lg:max-h-44">
+                        <div key={category.id} className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9] truncate">{category.icon} {category.name}</span>
                             <span className={cn("text-[11px] font-medium shrink-0", pct >= 1 ? "text-rose-500 dark:text-rose-400" : pct >= 0.8 ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-[#B4B0D8]")}>
                               {formatPercent(pct)}
                             </span>
                           </div>
-                          <div className="h-2 rounded-full bg-white dark:bg-[#312E68] overflow-hidden">
+                          <div className="h-2 rounded-full bg-slate-100 dark:bg-[#3B3874] overflow-hidden">
                             <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                           </div>
                           <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
@@ -8614,14 +8581,24 @@ export default function App() {
                         </div>
                       );
                     })}
-                    {/* Os cartões crescem para acompanhar a altura da lista de categorias ao lado. */}
-                    <button
-                      type="button"
-                      onClick={() => setIsCategoriasOpen(true)}
-                      className="hidden lg:flex h-11 shrink-0 rounded-2xl border-2 border-dashed border-slate-200 dark:border-[#57529A] items-center justify-center gap-2 text-xs font-medium text-slate-400 dark:text-[#B4B0D8] hover:border-primary hover:text-primary transition-colors"
-                    >
-                      <Plus size={14} strokeWidth={2.5} /> Orçar outra categoria
-                    </button>
+                    {/* Maiores gastos do mês que ainda não têm orçamento: atalho para definir. */}
+                    {(() => {
+                      const budgeted = new Set(budgetProgress.map(b => b.category.name));
+                      const open = groupCategories(chartData).filter(g => !g.isOther && !budgeted.has(g.name)).slice(0, 4);
+                      if (open.length === 0) return null;
+                      return (
+                        <div className="pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
+                          <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">Sem orçamento</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {open.map(g => (
+                              <button key={g.name} type="button" onClick={() => setIsCategoriasOpen(true)} className="h-7 px-3 rounded-full bg-slate-50 dark:bg-[#3B3874] text-[11px] font-medium text-slate-500 dark:text-[#C0BCE2] hover:text-primary hover:bg-primary/10 transition-colors">
+                                {categories.find(c => c.name === g.name)?.icon || DEFAULT_CATEGORY_ICON} {g.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
                     </div>
@@ -11183,23 +11160,19 @@ function BatchEntryDialog({
 <div className="w-40"><CategoryCombobox className={cn(bulk, "w-full")} value="" categories={categories} emptyLabel="Buscar…" onChange={(name) => name && applyAll({ category: name })} /></div>
             </label>
             <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#C0BCE2]">Cartão
-              <select className={cn(bulk, "w-36")} value="" onChange={(e) => { if (e.target.value === '__none') applyAll({ cardId: '' }); else if (e.target.value) setRows(prev => prev.map(r => r.type === 'expense' ? { ...r, cardId: e.target.value } : r)); }}>
-                <option value="">Escolher…</option>
-                <option value="__none">Conta (sem cartão)</option>
-                {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <CardPicker className={cn(bulk, "w-36")} value="" cards={cards} emptyLabel="Escolher…" noneLabel="Conta (sem cartão)" onChange={(id) => { if (id === '') applyAll({ cardId: '' }); else setRows(prev => prev.map(r => r.type === 'expense' ? { ...r, cardId: id } : r)); }} />
             </label>
           </div>
         </div>
         <div className="flex-1 min-h-0 overflow-auto px-7">
-          <table ref={tableRef} className="w-full text-left border-separate border-spacing-0 bg-white dark:bg-[#312E68] rounded-md shadow-soft">
+          <table ref={tableRef} className="w-full table-fixed text-left border-separate border-spacing-0 bg-white dark:bg-[#312E68] rounded-md shadow-soft">
             <thead>
               <tr>
                 <th className={cn(th, "w-9 text-center rounded-tl-md")}>#</th>
                 <th className={cn(th, "w-[128px]")}>TIPO</th>
                 <th className={th}>DESCRIÇÃO</th>
                 <th className={cn(th, "w-[120px]")}>VALOR (R$)</th>
-                <th className={cn(th, "w-[142px]")}>DATA</th>
+                <th className={cn(th, "w-[136px]")}>DATA</th>
                 <th className={cn(th, "w-[190px]")}>CATEGORIA</th>
                 <th className={cn(th, "w-[150px]")}>CARTÃO</th>
                 <th className={cn(th, "w-[88px] text-center")}>PAGO</th>
@@ -11265,7 +11238,7 @@ function BatchEntryDialog({
                         value={r.date}
                         onChange={(d) => update(i, { date: d })}
                         onKeyDown={(e) => onCellEnter(e, i, 'date')}
-                        className={cn(cellBox, bad(i, 'date'))}
+                        className={cn(cellBox, "px-2", bad(i, 'date'))}
                         inputClassName="bg-transparent outline-none text-sm font-normal text-slate-700 dark:text-[#EDEAF9]"
                       />
                     </td>
@@ -11280,10 +11253,7 @@ function BatchEntryDialog({
                       />
                     </td>
                     <td className="px-1.5 py-1">
-                      <select data-cell={`${i}:card`} className={cn(cell, r.type === 'income' && "opacity-40")} value={r.cardId} disabled={r.type === 'income'} onChange={(e) => update(i, { cardId: e.target.value })}>
-                        <option value="">Conta</option>
-                        {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
+                      <CardPicker dataCell={`${i}:card`} className={cn(cell, "cursor-pointer", r.type === 'income' && "opacity-40")} value={r.cardId} cards={cards} disabled={r.type === 'income'} onChange={(id) => update(i, { cardId: id })} />
                     </td>
                     <td className="text-center">
                       <input type="checkbox" className="size-4 accent-primary cursor-pointer disabled:opacity-30" checked={!onCard && r.paid} disabled={onCard} onChange={(e) => update(i, { paid: e.target.checked })} title={onCard ? 'Compra no cartão: pago junto com a fatura' : undefined} />
@@ -11324,6 +11294,57 @@ function BatchEntryDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Escolha de cartão com o ícone do cartão (lançamento em lote). `value` '' = conta, sem cartão.
+ * `emptyLabel` é o texto quando nada está escolhido; `noneLabel` (opcional) cria a opção "sem cartão".
+ */
+function CardPicker({
+  value,
+  cards,
+  onChange,
+  className,
+  dataCell,
+  disabled,
+  emptyLabel = 'Conta',
+  noneLabel
+}: {
+  value: string;
+  cards: Card[];
+  onChange: (cardId: string) => void;
+  className?: string;
+  dataCell?: string;
+  disabled?: boolean;
+  emptyLabel?: string;
+  noneLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = cards.find(c => c.id === value);
+  const optionCls = "w-full h-9 px-2.5 rounded-lg flex items-center gap-2 text-sm font-normal text-slate-700 dark:text-[#EDEAF9] hover:bg-slate-100 dark:hover:bg-[#3B3874] text-left";
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={
+        <button type="button" data-cell={dataCell} disabled={disabled} className={cn("flex items-center gap-2 text-left", className)}>
+          {current ? <CardGlyph color={current.color} /> : <Wallet size={13} className="shrink-0 text-slate-400 dark:text-[#B4B0D8]" />}
+          <span className={cn("flex-1 min-w-0 truncate", !current && "text-slate-400 dark:text-[#B4B0D8]")}>{current ? current.name : emptyLabel}</span>
+          <ChevronDown size={13} className="shrink-0 text-slate-300 dark:text-[#8985B8]" />
+        </button>
+      } />
+      <PopoverContent className="w-48 p-1.5 rounded-xl border-none shadow-deep bg-white dark:bg-[#312E68] z-[80]">
+        {(noneLabel ?? emptyLabel) && (
+          <button type="button" className={optionCls} onClick={() => { onChange(''); setOpen(false); }}>
+            <Wallet size={13} className="shrink-0 text-slate-400 dark:text-[#B4B0D8]" /> {noneLabel ?? emptyLabel}
+          </button>
+        )}
+        {cards.map(c => (
+          <button key={c.id} type="button" className={cn(optionCls, c.id === value && "bg-primary/10 text-primary font-medium")} onClick={() => { onChange(c.id); setOpen(false); }}>
+            <CardGlyph color={c.color} /> <span className="truncate">{c.name}</span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -11603,10 +11624,7 @@ function TransactionItem({
                 >
                   {transaction.linkedToCard && <span className="text-[11px] leading-none">🔗</span>}
                   {cardName && (
-                    <svg width="15" height="11" viewBox="0 0 15 11" aria-hidden="true">
-                      <rect width="15" height="11" rx="2.5" fill={cardColor || '#94A3B8'} />
-                      <rect y="3" width="15" height="2" fill="#fff" fillOpacity="0.6" />
-                    </svg>
+                    <CardGlyph color={cardColor} />
                   )}
                 </span>
               )}

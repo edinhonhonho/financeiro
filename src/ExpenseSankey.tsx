@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
 import { sumMoney, formatBRL, formatPercent } from './format';
 
@@ -107,17 +106,6 @@ export function ExpenseSankey({
   const height = expanded ? Math.max(320, Math.min(560, 150 + model.data.nodes.length * 22)) : 300;
 
   return (
-    <div>
-    <div className="flex justify-end -mt-1 mb-1">
-      <button
-        type="button"
-        onClick={() => setExpanded(v => !v)}
-        className="flex items-center gap-1 h-8 px-3 rounded-full text-[11px] font-medium text-slate-500 dark:text-[#C0BCE2] hover:text-primary hover:bg-primary/10 transition-colors"
-      >
-        {expanded ? <ChevronUp size={13} strokeWidth={2.5} /> : <ChevronDown size={13} strokeWidth={2.5} />}
-        {expanded ? 'Ocultar detalhamento das despesas' : 'Ver detalhamento das despesas'}
-      </button>
-    </div>
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <Sankey
@@ -136,9 +124,28 @@ export function ExpenseSankey({
             const h = Math.max(3, p.height);
             const twoLines = h >= 30;
             const cls = "stroke-white dark:stroke-[#312E68]";
+            // O botão de detalhar mora no próprio fluxo: um chip logo abaixo do nome de Despesas.
+            const chipW = expanded ? 132 : 138;
+            const chipY = twoLines ? p.y + h / 2 + 22 : p.y + h / 2 + 12;
+            const toggle = () => setExpanded(v => !v);
             return (
               <g>
                 <rect x={p.x} y={p.y} width={p.width} height={h} rx={4} fill={node.color} />
+                {node.name === 'Despesas' && (
+                  <g
+                    role="button"
+                    tabIndex={0}
+                    aria-label={expanded ? 'Ocultar detalhamento das despesas' : 'Ver detalhamento das despesas'}
+                    onClick={toggle}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+                    className="cursor-pointer outline-none group"
+                  >
+                    <rect x={labelX - 1} y={chipY} width={chipW} height={26} rx={13} className="fill-white dark:fill-[#3B3874] stroke-primary/30 group-hover:stroke-primary/70 group-focus-visible:stroke-primary transition-colors" strokeWidth={1} />
+                    <circle cx={labelX + 13} cy={chipY + 13} r={8} className="fill-primary/15" />
+                    <path d={expanded ? `M${labelX + 9.5},${chipY + 13}h7` : `M${labelX + 9.5},${chipY + 13}h7M${labelX + 13},${chipY + 9.5}v7`} className="stroke-primary" strokeWidth={1.6} strokeLinecap="round" fill="none" />
+                    <text x={labelX + 28} y={chipY + 17} fontSize={11} fontWeight={500} className="fill-primary">{expanded ? 'Recolher detalhes' : 'Detalhar despesas'}</text>
+                  </g>
+                )}
                 {twoLines ? (
                   <>
                     <text x={labelX} y={p.y + h / 2 - 2} textAnchor={isSource ? 'end' : 'start'} fontSize={12} fontWeight={500} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>
@@ -190,7 +197,6 @@ export function ExpenseSankey({
           />
         </Sankey>
       </ResponsiveContainer>
-    </div>
     </div>
   );
 }

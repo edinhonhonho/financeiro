@@ -213,7 +213,7 @@ export function SegmentedDateInput({
           }}
         />
         <PopoverTrigger render={
-          <button type="button" tabIndex={-1} className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-slate-100 dark:hover:bg-white/10" aria-label="Abrir calendário">
+          <button type="button" tabIndex={-1} className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 dark:text-[#B4B0D8] hover:text-primary hover:bg-slate-100 dark:hover:bg-white/10" aria-label="Abrir calendário">
             <CalendarIcon size={14} />
           </button>
         } />
