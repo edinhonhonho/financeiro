@@ -3526,7 +3526,9 @@ export default function App() {
           ...baseData,
           seriesId: seriesIdToUse,
           // Editar uma receita de reembolso não pode "desvincular" ela.
-          linkedToCard: !!editingTransaction.linkedToCard
+          linkedToCard: !!editingTransaction.linkedToCard,
+          // Pagamento de fatura: a data do formulário é a do pagamento; a de referência (vencimento) não muda.
+          ...(isBillPaymentRow(editingTransaction) ? { date: editingTransaction.date, actualDate: baseData.date } : {})
         };
 
         // Reembolso automático (receita vinculada) de um lançamento existente:
@@ -4042,9 +4044,11 @@ export default function App() {
       ? transactions.find(x => x.id === clicked.linkedTransactionId)
       : undefined;
     const t = parent ?? clicked;
+    // Pagamento de fatura: o campo de data mostra o dia em que pagou (a data gravada é a do vencimento, que só serve de referência).
+    const formT: Transaction = isBillPaymentRow(t) && t.actualDate ? { ...t, date: t.actualDate } : t;
     setRegistrarStep(0);
     setEditingTransaction(t);
-    setNewTransaction(t);
+    setNewTransaction(formT);
     setAmountInput(formatMoney(t.amount));
     setIsInstallment(!!t.installments);
     setInstallmentCount(t.installments?.total || 1);
@@ -4053,11 +4057,11 @@ export default function App() {
     // Ensure we have a default end date if none exists
     if (t.recurrence !== 'none' && !t.recurrenceEndDate) {
       setNewTransaction({
-        ...t,
+        ...formT,
         recurrenceEndDate: format(addMonths(new Date(), 12), 'yyyy-MM')
       });
     } else {
-      setNewTransaction(t);
+      setNewTransaction(formT);
     }
     const existingLinked = transactions.find(x => x.linkedTransactionId === t.id);
     setLinkedIncomeDate(existingLinked?.date || t.date || format(new Date(), 'yyyy-MM-dd'));
@@ -6110,12 +6114,24 @@ export default function App() {
                   const rest = round2(orig.amount - confirmAmount);
                   if (!(rest > 0.004 && confirmAmount > 0.004)) return null;
                   return (
-                    <div className="flex items-start gap-3 pt-1 ml-1">
-                      <ToggleSwitch small label="Registrar como pagamento parcial" checked={!confirmFinal} onChange={(v) => setConfirmFinal(!v)} />
-                      <p className="text-[11px] font-normal leading-snug text-slate-400 dark:text-[#B4B0D8]">
+                    <div className="space-y-1.5 pt-1">
+                      <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#3B3874] text-[11px] font-medium">
+                        {([[true, confirmingTransaction?.id.startsWith('bill-') ? 'Quita a fatura' : 'Quita o lançamento'], [false, 'Só uma parte']] as const).map(([value, label]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => setConfirmFinal(value)}
+                            aria-pressed={confirmFinal === value}
+                            className={cn("h-7 px-3 rounded-md transition-all", confirmFinal === value ? "bg-white dark:bg-[#57529A] text-slate-700 dark:text-[#EDEAF9] shadow-sm" : "text-slate-400 dark:text-[#B4B0D8]")}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] font-normal leading-snug text-slate-400 dark:text-[#B4B0D8] ml-0.5">
                         {confirmFinal
-                          ? `Quita ${confirmingTransaction?.id.startsWith('bill-') ? 'a fatura' : 'este lançamento'} com ${formatBRL(confirmAmount)}; nada fica em aberto.`
-                          : `Pagamento parcial: abate ${formatBRL(confirmAmount)} e faltam ${formatBRL(rest)}.`}
+                          ? `${confirmingTransaction?.id.startsWith('bill-') ? 'A fatura fica paga' : 'O lançamento fica pago'} com ${formatBRL(confirmAmount)}; nada fica em aberto.`
+                          : `Abate ${formatBRL(confirmAmount)}; ainda faltam ${formatBRL(rest)}.`}
                       </p>
                     </div>
                   );
