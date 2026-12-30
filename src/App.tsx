@@ -2554,11 +2554,41 @@ export default function App() {
     if (card && card.id !== selectedCard) setSelectedCard(card.id);
   };
 
-  // Ao abrir a aba Cartões (ex: pela miniatura na página inicial), leva o
-  // carrossel direto ao cartão selecionado.
+  // Ao abrir a aba Cartões, leva o carrossel direto ao cartão selecionado.
   useEffect(() => {
     if (activeTab !== 'cartoes') return;
     return scrollCarouselToIndex(() => cardsCarouselRef.current, cards.findIndex(c => c.id === selectedCard));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  // Abrir Cartões pelo menu sempre começa no primeiro cartão e na fatura do mês que vem
+  // (a que está para fechar). Atalhos que escolhem cartão/mês (fatura, busca, miniatura) marcam
+  // `cardsDeepLink` e mantêm o que escolheram.
+  const cardsDeepLink = React.useRef(false);
+  const cardsTabReady = React.useRef(false);
+  const cardsTabMonth = React.useRef<{ set: Date; prev: Date } | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'cartoes') {
+      cardsTabReady.current = false;
+      cardsDeepLink.current = false;
+      return;
+    }
+    if (cardsTabReady.current || cards.length === 0) return;
+    cardsTabReady.current = true;
+    if (cardsDeepLink.current) { cardsDeepLink.current = false; return; }
+    const next = startOfMonth(addMonths(new Date(), 1));
+    setSelectedCard(cards[0].id);
+    setCurrentDate(next);
+    cardsTabMonth.current = { set: next, prev: currentDate };
+    return scrollCarouselToIndex(() => cardsCarouselRef.current, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, cards.length]);
+  // Ao sair de Cartões, devolve o mês que estava antes, se ele não foi trocado lá dentro.
+  useEffect(() => {
+    if (activeTab === 'cartoes' || !cardsTabMonth.current) return;
+    const { set, prev: before } = cardsTabMonth.current;
+    cardsTabMonth.current = null;
+    setCurrentDate(cur => (format(cur, 'yyyy-MM') === format(set, 'yyyy-MM') ? before : cur));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
@@ -4076,6 +4106,7 @@ export default function App() {
     setForcedSeriesMode(null);
     if (t.id.startsWith('bill-')) {
       setSelectedCard(t.cardId ?? null);
+      cardsDeepLink.current = true;
       setActiveTab('cartoes');
       setTimeout(() => document.getElementById('fatura-detalhes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
       return;
@@ -4618,7 +4649,8 @@ export default function App() {
   const [confirmingTransaction, setConfirmingTransaction] = useState<Transaction | null>(null);
   // Pessoas: valor menor que o original = pagamento parcial (restante em aberto) ou pagamento final (quita com este valor).
   const [confirmFinal, setConfirmFinal] = useState(false);
-  useEffect(() => { setConfirmFinal(false); }, [confirmingTransaction?.id]);
+  // Fatura do cartão: o esperado é pagar o valor final (parcial é a exceção); com pessoas, o padrão é parcial.
+  useEffect(() => { setConfirmFinal(!!confirmingTransaction?.id.startsWith('bill-')); }, [confirmingTransaction?.id]);
   const [confirmAmount, setConfirmAmount] = useState<number>(0);
   const [confirmDate, setConfirmDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
 
@@ -6078,30 +6110,13 @@ export default function App() {
                   const rest = round2(orig.amount - confirmAmount);
                   if (!(rest > 0.004 && confirmAmount > 0.004)) return null;
                   return (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      {([
-                        [false, 'Pagamento parcial', `Abate ${formatBRL(confirmAmount)}; faltam ${formatBRL(rest)}`, CircleDashed],
-                        [true, 'Pagamento final', `Quita com ${formatBRL(confirmAmount)}; nada fica em aberto`, CheckCircle2]
-                      ] as const).map(([value, label, hint, Icon]) => {
-                        const active = confirmFinal === value;
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() => setConfirmFinal(value)}
-                            aria-pressed={active}
-                            className={cn(
-                              "rounded-xl border-2 px-3 py-2.5 text-left transition-all active:scale-[0.98]",
-                              active ? "border-primary bg-primary/[0.07]" : "border-transparent bg-slate-50 dark:bg-[#3B3874] hover:bg-slate-100 dark:hover:bg-[#46427F]"
-                            )}
-                          >
-                            <span className={cn("flex items-center gap-1.5 text-xs font-medium", active ? "text-primary" : "text-slate-600 dark:text-[#D8D5F2]")}>
-                              <Icon size={14} strokeWidth={2.25} /> {label}
-                            </span>
-                            <span className="mt-1 block text-[11px] font-normal leading-snug text-slate-400 dark:text-[#B4B0D8]">{hint}</span>
-                          </button>
-                        );
-                      })}
+                    <div className="flex items-start gap-3 pt-1 ml-1">
+                      <ToggleSwitch small label="Registrar como pagamento parcial" checked={!confirmFinal} onChange={(v) => setConfirmFinal(!v)} />
+                      <p className="text-[11px] font-normal leading-snug text-slate-400 dark:text-[#B4B0D8]">
+                        {confirmFinal
+                          ? `Quita ${confirmingTransaction?.id.startsWith('bill-') ? 'a fatura' : 'este lançamento'} com ${formatBRL(confirmAmount)}; nada fica em aberto.`
+                          : `Pagamento parcial: abate ${formatBRL(confirmAmount)} e faltam ${formatBRL(rest)}.`}
+                      </p>
                     </div>
                   );
                 })()}
@@ -6134,6 +6149,7 @@ export default function App() {
                     if (confirmingTransaction.id.startsWith('bill-')) {
                       setSelectedCard(confirmingTransaction.cardId || null);
                       setCurrentDate(startOfMonth(parseISO(confirmingTransaction.date)));
+                      cardsDeepLink.current = true;
                       setActiveTab('cartoes');
                       setConfirmingTransaction(null);
                       // Já na aba Cartões nada muda de tela: leva até a lista da fatura.
@@ -7368,7 +7384,7 @@ export default function App() {
                   title: pp.name, sub: 'Pessoa', run: () => { setSelectedPersonId(pp.id); setActiveTab('pessoas'); }
                 }));
                 cards.filter(c => matchesQuery(q, c.name)).slice(0, 4).forEach(c => hits.push({
-                  key: `c-${c.id}`, icon: <CreditCard size={16} />, title: c.name, sub: 'Cartão', run: () => { setSelectedCard(c.id); setActiveTab('cartoes'); }
+                  key: `c-${c.id}`, icon: <CreditCard size={16} />, title: c.name, sub: 'Cartão', run: () => { setSelectedCard(c.id); cardsDeepLink.current = true; setActiveTab('cartoes'); }
                 }));
                 [...transactions]
                   .filter(t => matchesQuery(q, t.description, t.category, people.find(pp => pp.id === t.payerPayee)?.name, cards.find(c => c.id === t.cardId)?.name))
@@ -8355,7 +8371,7 @@ export default function App() {
                             <button
                               key={c.id}
                               type="button"
-                              onClick={() => { setSelectedCard(c.id); setShowCardForm(false); setActiveTab('cartoes'); }}
+                              onClick={() => { setSelectedCard(c.id); setShowCardForm(false); cardsDeepLink.current = true; setActiveTab('cartoes'); }}
                               className="flex flex-col items-center gap-1.5 shrink-0"
                               aria-label={`Abrir cartão ${c.name}`}
                             >
@@ -9494,9 +9510,10 @@ export default function App() {
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
                               const diff = round2(paidAmount - billTotal);
+                              // Pagamentos da fatura entram na lista, no dia em que foram feitos (data do pagamento, não do mês de referência).
                               const billPayments = transactions
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
-                                .sort((a, b) => (b.actualDate || b.date).localeCompare(a.actualDate || a.date));
+                                .map(t => ({ ...t, date: t.actualDate || t.date }));
                               const partialPaid = sumMoney(transactions
                                 .filter(t => isPartialBillPayment(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
@@ -9505,8 +9522,8 @@ export default function App() {
                               const onlyMine = hasSplit && cardOnlyMine;
                               const myTotal = Math.max(0, round2(sumMoney(cardBillItems.filter(t => !isPrepaidPurchase(t)), t => myBillAmount(t))));
                               const shownAmount = (t: Transaction) => (onlyMine ? Math.max(0, t.amount - othersShareOf(t)) : t.amount);
-                              const visibleItems = cardBillItems
-                                .filter(t => !onlyMine || isCardRefund(t) || shownAmount(t) > 0.004)
+                              const visibleItems = [...cardBillItems, ...(onlyMine ? [] : billPayments)]
+                                .filter(t => isBillPaymentRow(t) || !onlyMine || isCardRefund(t) || shownAmount(t) > 0.004)
                                 .filter(t => matchesQuery(cardSearchQuery, t.description, t.category, t.amount))
                                 .sort((a, b) => {
                                   if (cardSortBy === 'amount') {
@@ -9535,6 +9552,17 @@ export default function App() {
                                           </div>
                                         )}
                                         <div className={cn(prepaid && "opacity-70")}>
+                                          {isBillPaymentRow(t) ? (
+                                            // Pagamento da fatura: aparece como um abatimento (verde, com "−"), igual ao estorno.
+                                            <TransactionItem
+                                              transaction={{ ...t, type: 'card_purchase', category: REFUND_CATEGORY, description: isPartialBillPayment(t) ? 'Pagamento parcial' : 'Pagamento final' }}
+                                              onClick={() => { const orig = transactions.find(x => x.id === t.id); if (orig) handleTransactionClick(orig); }}
+                                              hideStatus
+                                              categoryIcon="💸"
+                                              selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
+                                              onLongPress={() => startSelectWith(t)}
+                                            />
+                                          ) : (
                                           <TransactionItem
                                             transaction={onlyMine ? { ...t, amount: shownAmount(t) } : t}
                                             onClick={() => handleTransactionClick(t)}
@@ -9545,6 +9573,7 @@ export default function App() {
                                             onLongPress={() => startSelectWith(t)}
                                             statusBadge={prepaid ? { label: t.actualDate ? `Paga em ${format(parseISO(t.actualDate), 'dd/MM')}` : 'Paga antecipada', tone: 'done' } : undefined}
                                           />
+                                          )}
                                         </div>
                                       </React.Fragment>
                                     );
@@ -9590,16 +9619,16 @@ export default function App() {
                                   </div>
                                   <div className="ml-2">
                                     <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
-                                      {brl(onlyMine ? myTotal : (billPaid && paidAmount > 0 ? paidAmount : billTotal))}
+                                      {brl(onlyMine ? myTotal : (billPaid && paidAmount > 0 ? paidAmount : (partialPaid > 0.004 ? Math.max(0, round2(billTotal - partialPaid)) : billTotal)))}
                                     </p>
+                                    {!onlyMine && !billPaid && partialPaid > 0.004 && (
+                                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
+                                        em aberto · total da fatura {brl(billTotal)} · <span className="text-emerald-600 dark:text-emerald-400">{brl(partialPaid)} já pagos</span>
+                                      </p>
+                                    )}
                                     {onlyMine && (
                                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                         Só a sua parte · fatura completa: {brl(billTotal)}
-                                      </p>
-                                    )}
-                                    {!billPaid && partialPaid > 0.004 && (
-                                      <p className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 mt-0.5">
-                                        {brl(partialPaid)} já pagos em pagamento parcial · faltam {brl(Math.max(0, round2(billTotal - partialPaid)))}
                                       </p>
                                     )}
                                     {prepaidTotal > 0.004 && (
@@ -9623,22 +9652,22 @@ export default function App() {
                                       </p>
                                     )}
                                   </div>
-                                  {hasSplit && (
-                                    <div className="flex items-center gap-2 ml-2">
-                                      <ToggleSwitch small label="Mostrar somente meus gastos" checked={cardOnlyMine} onChange={setCardOnlyMine} />
-                                      <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]" title="Tira a parte que outras pessoas dividiram com você">Mostrar somente meus gastos</span>
-                                    </div>
-                                  )}
-                                  {cardBillItems.length > 0 && (
-                                    <div className="flex flex-wrap items-center gap-2">
+                                  {(cardBillItems.length > 0 || billPayments.length > 0) && (
+                                    <div className="flex items-center gap-2">
                                       <SearchBar value={cardSearchQuery} onChange={setCardSearchQuery} placeholder="Buscar compra ou valor" className="hidden lg:block lg:w-72" />
-                                      <div className="flex items-center gap-1 ml-auto">
+                                      {hasSplit && (
+                                        <div className="flex items-center gap-2 ml-2 min-w-0" title="Tira a parte que outras pessoas dividiram com você">
+                                          <ToggleSwitch small label="Mostrar somente meus gastos" checked={cardOnlyMine} onChange={setCardOnlyMine} />
+                                          <span className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] truncate">Mostrar somente meus gastos</span>
+                                        </div>
+                                      )}
+                                      <div className="flex items-center gap-1 ml-auto shrink-0">
                                         <SortMenu by={cardSortBy} dir={cardSortDir} dateLabel="Data" onChange={(by, dir) => { setCardSortBy(by); setCardSortDir(dir); }} />
                                         <SelectToggle active={selectMode} onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))} />
                                       </div>
                                     </div>
                                   )}
-                                  {cardBillItems.length === 0 ? (
+                                  {cardBillItems.length === 0 && billPayments.length === 0 ? (
                                     <div className="bg-card rounded-2xl shadow-soft p-8 text-center">
                                       <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8]">Nenhuma compra nesta fatura.</p>
                                     </div>
@@ -9658,25 +9687,6 @@ export default function App() {
                                         </div>
                                       )}
                                     </>
-                                  )}
-                                  {billPayments.length > 0 && (
-                                    <div className="space-y-3 pt-2">
-                                      <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">
-                                        Pagamentos da fatura · {billPayments.length} {billPayments.length === 1 ? 'pagamento' : 'pagamentos'}
-                                      </p>
-                                      <div className="space-y-2">
-                                        {billPayments.map(t => (
-                                          <TransactionItem
-                                            key={t.id}
-                                            transaction={{ ...t, date: t.actualDate || t.date }}
-                                            onClick={() => handleTransactionClick(t)}
-                                            hideStatus
-                                            categoryIcon="💸"
-                                            statusBadge={{ label: isPartialBillPayment(t) ? 'Pagamento parcial' : 'Pagamento final', tone: 'done' }}
-                                          />
-                                        ))}
-                                      </div>
-                                    </div>
                                   )}
                                 </>
                               );
