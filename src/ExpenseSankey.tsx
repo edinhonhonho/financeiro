@@ -122,9 +122,17 @@ export function ExpenseSankey({
             const h = Math.max(3, p.height);
             const twoLines = h >= 30;
             const cls = "stroke-white dark:stroke-[#312E68]";
+            // Coluna do meio: as faixas das categorias passam por trás dos nomes, então eles ganham um fundo (senão o texto some no meio das faixas).
+            const isMid = node.depth === 1;
+            const valueText = `${brl(node.real)}${isSource ? '' : ` · ${pct}`}`;
+            const labelW = twoLines ? Math.max(node.name.length * 7, valueText.length * 6.2) + 18 : (node.name.length + valueText.length) * 6.3 + 30;
+            const labelH = twoLines ? 38 : 20;
             return (
               <g>
                 <rect x={p.x} y={p.y} width={p.width} height={h} rx={4} fill={node.color} />
+                {isMid && (
+                  <rect x={labelX - 5} y={p.y + h / 2 - labelH / 2} width={labelW} height={labelH} rx={8} className="fill-white/95 dark:fill-[#312E68]/95 stroke-slate-200/70 dark:stroke-white/10" strokeWidth={1} />
+                )}
                 {twoLines ? (
                   <>
                     <text x={labelX} y={p.y + h / 2 - 2} textAnchor={isSource ? 'end' : 'start'} fontSize={12} fontWeight={500} fill="currentColor" strokeWidth={4} strokeLinejoin="round" className={`text-slate-700 dark:text-[#EDEAF9] ${cls}`} style={{ paintOrder: 'stroke' }}>

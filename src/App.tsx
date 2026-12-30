@@ -309,6 +309,18 @@ const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === '
 /** Valor com que o lançamento entra na fatura/gastos: negativo se for estorno. */
 const billAmount = (t: Transaction) => (isCardRefund(t) ? -t.amount : t.amount);
 
+/** Quanto de uma compra outras pessoas me devem (a parte delas), pelas associações ou pela pessoa única do lançamento. */
+const othersShareOf = (t: Transaction): number => {
+  if (t.type === 'income' || isCardRefund(t)) return 0;
+  const list = t.assignments && t.assignments.length > 0
+    ? t.assignments
+    : (t.payerPayee && t.payerPayee !== 'geral' && t.payerPayee !== 'multi' ? [{ personId: t.payerPayee, amount: t.amount, owedByPerson: t.owedByPerson }] : []);
+  const owed = sumMoney(list.filter(a => (a.owedByPerson ?? t.owedByPerson) !== false), a => a.amount);
+  return Math.min(t.amount, Math.max(0, owed));
+};
+/** Só a minha parte de uma compra no cartão (estornos contam inteiros). */
+const myBillAmount = (t: Transaction) => (isCardRefund(t) ? -t.amount : round2(t.amount - othersShareOf(t)));
+
 // Nth business day (Mon-Fri) of a given month — does not account for holidays.
 const getNthBusinessDay = (year: number, monthIndex: number, n: number): Date => {
   let date = new Date(year, monthIndex, 1);
@@ -1036,6 +1048,13 @@ export default function App() {
   const [cardSearchQuery, setCardSearchQuery] = useState('');
   const [cardSortBy, setCardSortBy] = useState<'date' | 'amount'>('date');
   const [cardSortDir, setCardSortDir] = useState<'desc' | 'asc'>('desc');
+  // "Mostrar somente meus gastos": nas faturas com compras divididas, tira a parte das outras pessoas.
+  const [cardOnlyMine, setCardOnlyMine] = useState<boolean>(() => {
+    try { return localStorage.getItem('card-only-mine') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('card-only-mine', cardOnlyMine ? '1' : '0'); } catch { /* sem armazenamento */ }
+  }, [cardOnlyMine]);
   const [personSearchQuery, setPersonSearchQuery] = useState('');
   const [personSortBy, setPersonSortBy] = useState<'date' | 'amount'>('date');
   const [personSortDir, setPersonSortDir] = useState<'desc' | 'asc'>('asc');
@@ -9390,11 +9409,17 @@ export default function App() {
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
                               const diff = round2(paidAmount - billTotal);
+                              // Compras divididas: o toggle só aparece quando a fatura do mês tem alguma.
+                              const hasSplit = cardBillItems.some(t => othersShareOf(t) > 0.004);
+                              const onlyMine = hasSplit && cardOnlyMine;
+                              const myTotal = Math.max(0, round2(sumMoney(cardBillItems, t => myBillAmount(t))));
+                              const shownAmount = (t: Transaction) => (onlyMine ? Math.max(0, t.amount - othersShareOf(t)) : t.amount);
                               const visibleItems = cardBillItems
+                                .filter(t => !onlyMine || isCardRefund(t) || shownAmount(t) > 0.004)
                                 .filter(t => matchesQuery(cardSearchQuery, t.description, t.category, t.amount))
                                 .sort((a, b) => {
                                   if (cardSortBy === 'amount') {
-                                    const diff = a.amount - b.amount;
+                                    const diff = shownAmount(a) - shownAmount(b);
                                     return diff !== 0 ? (cardSortDir === 'asc' ? diff : -diff) : compareByPurchaseDesc(a, b);
                                   }
                                   const diff = compareByPurchaseDesc(a, b);
@@ -9439,24 +9464,38 @@ export default function App() {
                                   </div>
                                   <div className="ml-2">
                                     <p className="text-2xl font-heading font-medium tracking-tighter text-slate-800 dark:text-[#EDE9E3]">
-                                      {brl(billPaid && paidAmount > 0 ? paidAmount : billTotal)}
+                                      {brl(onlyMine ? myTotal : (billPaid && paidAmount > 0 ? paidAmount : billTotal))}
                                     </p>
-                                    {billPaid && paidAmount > 0 && (
+                                    {onlyMine && (
+                                      <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
+                                        Só a sua parte · fatura completa: {brl(billTotal)}
+                                      </p>
+                                    )}
+                                    {!onlyMine && billPaid && paidAmount > 0 && (
                                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                         Valor pago · compras registradas: {brl(billTotal)}
                                       </p>
                                     )}
-                                    {billPaid && diff > 0.005 && (
+                                    {!onlyMine && billPaid && diff > 0.005 && (
                                       <p className="text-xs font-normal text-amber-600 dark:text-amber-400 mt-1.5 leading-relaxed">
                                         {brl(diff)} a mais que as compras registradas: são gastos que não foram informados no aplicativo.
                                       </p>
                                     )}
-                                    {billPaid && diff < -0.005 && (
+                                    {!onlyMine && billPaid && diff < -0.005 && (
                                       <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] mt-1.5 leading-relaxed">
                                         Pago {brl(-diff)} a menos que a soma das compras registradas.
                                       </p>
                                     )}
                                   </div>
+                                  {hasSplit && (
+                                    <div className="flex items-center justify-between gap-3 bg-card rounded-2xl shadow-soft px-4 py-3">
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-medium text-slate-700 dark:text-[#EDEAF9]">Mostrar somente meus gastos</p>
+                                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">Tira a parte que outras pessoas dividiram com você.</p>
+                                      </div>
+                                      <ToggleSwitch checked={cardOnlyMine} onChange={setCardOnlyMine} />
+                                    </div>
+                                  )}
                                   {cardBillItems.length > 0 && (
                                     <div className="flex flex-wrap items-center gap-2">
                                       <SearchBar value={cardSearchQuery} onChange={setCardSearchQuery} placeholder="Buscar compra ou valor" className="hidden lg:block lg:w-72" />
@@ -9491,7 +9530,7 @@ export default function App() {
                                               </div>
                                             )}
                                             <TransactionItem
-                                              transaction={t}
+                                              transaction={onlyMine ? { ...t, amount: shownAmount(t) } : t}
                                               onClick={() => handleTransactionClick(t)}
                                               hideStatus
                                               sharedWith={sharedWithOf(t)}
