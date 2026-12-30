@@ -14,6 +14,7 @@ import {
   Calendar as CalendarIcon,
   CreditCard,
   CheckCircle2,
+  CircleDashed,
   PieChart as PieChartIcon,
   LogOut,
   Settings,
@@ -6077,28 +6078,30 @@ export default function App() {
                   const rest = round2(orig.amount - confirmAmount);
                   if (!(rest > 0.004 && confirmAmount > 0.004)) return null;
                   return (
-                    <div className="space-y-2 pt-1">
-                      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#3B3874]">
-                        {([[false, 'Pagamento parcial'], [true, 'Pagamento final']] as const).map(([value, label]) => (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      {([
+                        [false, 'Pagamento parcial', `Abate ${formatBRL(confirmAmount)}; faltam ${formatBRL(rest)}`, CircleDashed],
+                        [true, 'Pagamento final', `Quita com ${formatBRL(confirmAmount)}; nada fica em aberto`, CheckCircle2]
+                      ] as const).map(([value, label, hint, Icon]) => {
+                        const active = confirmFinal === value;
+                        return (
                           <button
                             key={label}
                             type="button"
                             onClick={() => setConfirmFinal(value)}
-                            className={cn("h-9 rounded-lg text-xs font-medium transition-all", confirmFinal === value ? "bg-white dark:bg-[#57529A] text-primary shadow-sm" : "text-slate-500 dark:text-[#B4B0D8]")}
+                            aria-pressed={active}
+                            className={cn(
+                              "rounded-xl border-2 px-3 py-2.5 text-left transition-all active:scale-[0.98]",
+                              active ? "border-primary bg-primary/[0.07]" : "border-transparent bg-slate-50 dark:bg-[#3B3874] hover:bg-slate-100 dark:hover:bg-[#46427F]"
+                            )}
                           >
-                            {label}
+                            <span className={cn("flex items-center gap-1.5 text-xs font-medium", active ? "text-primary" : "text-slate-600 dark:text-[#D8D5F2]")}>
+                              <Icon size={14} strokeWidth={2.25} /> {label}
+                            </span>
+                            <span className="mt-1 block text-[11px] font-normal leading-snug text-slate-400 dark:text-[#B4B0D8]">{hint}</span>
                           </button>
-                        ))}
-                      </div>
-                      <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
-                        {confirmFinal
-                          ? (confirmingTransaction?.id.startsWith('bill-')
-                            ? `Quita a fatura com ${formatBRL(confirmAmount)} (faltavam ${formatBRL(orig.amount)}). Nada fica em aberto.`
-                            : `Quita este lançamento com ${formatBRL(confirmAmount)} (o original era ${formatBRL(orig.amount)}). Nada fica em aberto.`)
-                          : (confirmingTransaction?.id.startsWith('bill-')
-                            ? `Abate ${formatBRL(confirmAmount)} da fatura. Faltam ${formatBRL(rest)} para quitar.`
-                            : `Os ${formatBRL(rest)} restantes continuam em aberto.`)}
-                      </p>
+                        );
+                      })}
                     </div>
                   );
                 })()}
@@ -9491,6 +9494,9 @@ export default function App() {
                                 .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
                               const diff = round2(paidAmount - billTotal);
+                              const billPayments = transactions
+                                .filter(t => isBillPaymentRow(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
+                                .sort((a, b) => (b.actualDate || b.date).localeCompare(a.actualDate || a.date));
                               const partialPaid = sumMoney(transactions
                                 .filter(t => isPartialBillPayment(t) && t.status === 'actual' && t.cardId === activeCard.id && format(parseISO(t.date), 'yyyy-MM') === selectedMonthKey)
                                 , t => t.amount);
@@ -9652,6 +9658,25 @@ export default function App() {
                                         </div>
                                       )}
                                     </>
+                                  )}
+                                  {billPayments.length > 0 && (
+                                    <div className="space-y-3 pt-2">
+                                      <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">
+                                        Pagamentos da fatura · {billPayments.length} {billPayments.length === 1 ? 'pagamento' : 'pagamentos'}
+                                      </p>
+                                      <div className="space-y-2">
+                                        {billPayments.map(t => (
+                                          <TransactionItem
+                                            key={t.id}
+                                            transaction={{ ...t, date: t.actualDate || t.date }}
+                                            onClick={() => handleTransactionClick(t)}
+                                            hideStatus
+                                            categoryIcon="💸"
+                                            statusBadge={{ label: isPartialBillPayment(t) ? 'Pagamento parcial' : 'Pagamento final', tone: 'done' }}
+                                          />
+                                        ))}
+                                      </div>
+                                    </div>
                                   )}
                                 </>
                               );
