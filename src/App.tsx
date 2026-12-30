@@ -308,6 +308,8 @@ const REFUND_CATEGORY = 'Estorno';
 const isCardRefund = (t: Pick<Transaction, 'type' | 'category'>) => t.type === 'card_purchase' && t.category === REFUND_CATEGORY;
 /** Valor com que o lançamento entra na fatura/gastos: negativo se for estorno. */
 const billAmount = (t: Transaction) => (isCardRefund(t) ? -t.amount : t.amount);
+/** Compra no cartão que já foi paga por fora (antecipada): não faz parte do que falta pagar na fatura. */
+const isPrepaidPurchase = (t: Pick<Transaction, 'type' | 'status' | 'category'>) => t.type === 'card_purchase' && t.status === 'actual' && !isCardRefund(t);
 
 /** Quanto de uma compra outras pessoas me devem (a parte delas), pelas associações ou pela pessoa única do lançamento. */
 const othersShareOf = (t: Transaction): number => {
@@ -2124,7 +2126,7 @@ export default function App() {
   /** Fatura sintética de um cartão num mês (soma das compras cuja competência cai nesse mês). */
   const computeCardBill = (card: Card, month: Date): Transaction => {
     let amount = sumMoney(transactions
-      .filter(t => t.type === 'card_purchase' && t.cardId === card.id && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === format(month, 'yyyy-MM'))
+      .filter(t => t.type === 'card_purchase' && t.cardId === card.id && !isPrepaidPurchase(t) && format(getTransactionEffectiveMonth(t), 'yyyy-MM') === format(month, 'yyyy-MM'))
       , t => billAmount(t));
     amount = Math.max(0, round2(amount)); // estorno maior que as compras: fatura zerada
 
@@ -2166,6 +2168,7 @@ export default function App() {
    */
   const effectiveStatus = (t: Transaction): 'planned' | 'actual' => {
     if (t.type === 'card_purchase' && t.cardId) {
+      if (isPrepaidPurchase(t)) return 'actual';
       return isCardBillPaid(t.cardId, getTransactionEffectiveMonth(t)) ? 'actual' : 'planned';
     }
     return t.status;
@@ -2201,14 +2204,15 @@ export default function App() {
    * - "Eu pago pra ela" (owedByPerson === false): despesa que eu devo a ela.
    * `balance` = o que ela me deve − o que eu devo a ela (pendentes).
    */
-  const getPersonMonthlyCharges = (personId: string, month: Date) => {
-    const monthStr = format(month, 'yyyy-MM');
+  const getPersonMonthlyCharges = (personId: string, month: Date | null) => {
+    // month === null: todos os meses (usado no total em aberto da pessoa).
+    const monthStr = month ? format(month, 'yyyy-MM') : null;
 
     const relevant = transactions.filter(t => {
       const isForPerson = t.payerPayee === personId || (t.assignments && t.assignments.some(a => a.personId === personId));
       if (!isForPerson) return false;
       if (!t.linkedToCard && linkedPairs.has(`${t.id}:${personId}`)) return false;
-      return format(getTransactionEffectiveMonth(t), 'yyyy-MM') === monthStr;
+      return monthStr === null || format(getTransactionEffectiveMonth(t), 'yyyy-MM') === monthStr;
     });
 
     const withAmount = relevant
@@ -4412,6 +4416,20 @@ export default function App() {
     }
   };
 
+  /**
+   * Lançamento com uma pessoa (reembolso a receber ou valor que devo a ela) que aceita pagamento parcial:
+   * a parte paga fica no lançamento e o restante vira um novo lançamento em aberto.
+   */
+  const partialPayOriginal = (t: Transaction | null): Transaction | null => {
+    if (!t || t.id.startsWith('bill-') || t.id.startsWith('person-bill-') || t.id.startsWith('shared-')) return null;
+    const orig = transactions.find(x => x.id === t.id);
+    if (!orig || orig.status !== 'planned' || orig.type === 'card_purchase') return null;
+    if (!orig.payerPayee || !people.some(pp => pp.id === orig.payerPayee)) return null;
+    if (orig.type !== 'income' && orig.owedByPerson !== false) return null;
+    if ((orig.assignments ?? []).some(a => Math.abs(a.amount - orig.amount) > 0.004)) return null;
+    return orig;
+  };
+
   const handleConfirmTransaction = async (id: string, actualAmount: number, actualDate: string, referenceDate?: string) => {
     if (!user || !requireOnline('Marcar como pago')) return;
     try {
@@ -4446,6 +4464,20 @@ export default function App() {
           .map(t => t.id);
         await Promise.all(idsToConfirm.map(txId => api.updateTransaction(txId, { status: 'actual', actualDate })));
       } else {
+        const orig = partialPayOriginal(transactions.find(x => x.id === id) ?? null);
+        if (orig && actualAmount > 0.004 && actualAmount < orig.amount - 0.004) {
+          // Pagamento parcial: o restante continua em aberto num lançamento novo.
+          const { id: _oldId, createdAt: _c, updatedAt: _u, pendingSync: _p, ...rest } = orig as Transaction & { createdAt?: string; updatedAt?: string };
+          await api.insertTransactions([{
+            ...rest,
+            id: api.newTransactionId(),
+            userId: user.id,
+            amount: round2(orig.amount - actualAmount),
+            status: 'planned',
+            actualDate: null,
+            sharedPaidAt: null
+          } as Transaction & { userId: string }]);
+        }
         await api.updateTransaction(id, {
           status: 'actual',
           amount: actualAmount,
@@ -6042,6 +6074,20 @@ export default function App() {
                     />
                   </div>
                 </div>
+                {(() => {
+                  const orig = partialPayOriginal(confirmingTransaction);
+                  if (!orig) return null;
+                  const rest = round2(orig.amount - confirmAmount);
+                  return rest > 0.004 && confirmAmount > 0.004 ? (
+                    <p className="text-xs font-normal text-amber-600 dark:text-amber-400 ml-1 leading-relaxed">
+                      Pagamento parcial: os {formatBRL(rest)} restantes continuam em aberto.
+                    </p>
+                  ) : (
+                    <p className="text-xs font-normal text-slate-400 dark:text-[#B4B0D8] ml-1 leading-relaxed">
+                      Foi só uma parte? Diminua o valor: o restante continua em aberto.
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="space-y-1.5">
@@ -6061,7 +6107,9 @@ export default function App() {
                   setConfirmingTransaction(null);
                 }
               }}>
-                {confirmingTransaction?.type === 'income' ? 'Confirmar recebimento' : (confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Confirmar pagamento' : 'Confirmar pagamento')}
+                {(() => { const o = partialPayOriginal(confirmingTransaction); return o && confirmAmount > 0.004 && confirmAmount < o.amount - 0.004; })()
+                  ? (confirmingTransaction?.type === 'income' ? 'Confirmar recebimento parcial' : 'Confirmar pagamento parcial')
+                  : confirmingTransaction?.type === 'income' ? 'Confirmar recebimento' : (confirmingTransaction?.type === 'card_purchase' || confirmingTransaction?.id.startsWith('bill-') ? 'Confirmar pagamento' : 'Confirmar pagamento')}
               </Button>
               <div className="flex gap-2">
                 <Button variant="ghost" className="flex-1 h-12 rounded-xl font-normal text-slate-500 dark:text-[#C0BCE2] hover:bg-slate-100 dark:hover:bg-[#46427F]" onClick={() => {
@@ -9371,7 +9419,9 @@ export default function App() {
                     {cards.length > 0 && (() => {
                       const activeCard = cards.find(c => c.id === selectedCard) || cards[0];
                       const selectedMonthKey = format(selectedBillDate, 'yyyy-MM');
-                      const billTotal = Math.max(0, round2(sumMoney(cardBillItems, t => billAmount(t))));
+                      const billTotal = Math.max(0, round2(sumMoney(cardBillItems.filter(t => !isPrepaidPurchase(t)), t => billAmount(t))));
+                      const prepaidItems = cardBillItems.filter(isPrepaidPurchase);
+                      const prepaidTotal = round2(sumMoney(prepaidItems, t => t.amount));
                       const billPaid = isCardBillPaid(activeCard.id, selectedBillDate);
                       return (
                         <>
@@ -9412,7 +9462,7 @@ export default function App() {
                               // Compras divididas: o toggle só aparece quando a fatura do mês tem alguma.
                               const hasSplit = cardBillItems.some(t => othersShareOf(t) > 0.004);
                               const onlyMine = hasSplit && cardOnlyMine;
-                              const myTotal = Math.max(0, round2(sumMoney(cardBillItems, t => myBillAmount(t))));
+                              const myTotal = Math.max(0, round2(sumMoney(cardBillItems.filter(t => !isPrepaidPurchase(t)), t => myBillAmount(t))));
                               const shownAmount = (t: Transaction) => (onlyMine ? Math.max(0, t.amount - othersShareOf(t)) : t.amount);
                               const visibleItems = cardBillItems
                                 .filter(t => !onlyMine || isCardRefund(t) || shownAmount(t) > 0.004)
@@ -9425,6 +9475,41 @@ export default function App() {
                                   const diff = compareByPurchaseDesc(a, b);
                                   return cardSortDir === 'asc' ? -diff : diff;
                                 });
+                              const openItems = visibleItems.filter(t => !isPrepaidPurchase(t));
+                              const prepaidVisible = visibleItems.filter(isPrepaidPurchase);
+                              const renderBillItems = (list: Transaction[], prepaid: boolean) => (
+                                <div className="space-y-2">
+                                  {list.map((t, idx) => {
+                                    // Pequena divisão onde um dia termina e outro começa (só na ordem por data).
+                                    const day = purchaseDateOf(t);
+                                    const showDay = cardSortBy === 'date' && (idx === 0 || purchaseDateOf(list[idx - 1]) !== day);
+                                    return (
+                                      <React.Fragment key={t.id}>
+                                        {showDay && (
+                                          <div className={cn("flex items-center gap-3 px-2", idx > 0 && "pt-3")}>
+                                            <span className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] inline-block first-letter:uppercase whitespace-nowrap">
+                                              {format(parseISO(day), "EEE, dd 'de' MMM", { locale: ptBR })}
+                                            </span>
+                                            <span className="h-px flex-1 bg-slate-200/70 dark:bg-white/10" />
+                                          </div>
+                                        )}
+                                        <div className={cn(prepaid && "opacity-70")}>
+                                          <TransactionItem
+                                            transaction={onlyMine ? { ...t, amount: shownAmount(t) } : t}
+                                            onClick={() => handleTransactionClick(t)}
+                                            hideStatus
+                                            sharedWith={sharedWithOf(t)}
+                                            categoryIcon={isCardRefund(t) ? '↩️' : (categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON)}
+                                            selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
+                                            onLongPress={() => startSelectWith(t)}
+                                            statusBadge={prepaid ? { label: t.actualDate ? `Paga em ${format(parseISO(t.actualDate), 'dd/MM')}` : 'Paga antecipada', tone: 'done' } : undefined}
+                                          />
+                                        </div>
+                                      </React.Fragment>
+                                    );
+                                  })}
+                                </div>
+                              );
                               return (
                                 <>
                                   <div className="flex flex-wrap items-center justify-between ml-2 gap-x-3 gap-y-2">
@@ -9451,7 +9536,7 @@ export default function App() {
                                       >
                                         <Undo2 size={13} strokeWidth={2.5} /> Estorno
                                       </button>
-                                      {!billPaid && cardBillItems.length > 0 && (
+                                      {!billPaid && cardBillItems.some(t => !isPrepaidPurchase(t)) && (
                                         <button
                                           type="button"
                                           onClick={startPay}
@@ -9469,6 +9554,11 @@ export default function App() {
                                     {onlyMine && (
                                       <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
                                         Só a sua parte · fatura completa: {brl(billTotal)}
+                                      </p>
+                                    )}
+                                    {prepaidTotal > 0.004 && (
+                                      <p className="text-[11px] font-normal text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                        {brl(prepaidTotal)} já {prepaidItems.length === 1 ? 'pago' : 'pagos'} antecipadamente (fora do valor a pagar)
                                       </p>
                                     )}
                                     {!onlyMine && billPaid && paidAmount > 0 && (
@@ -9514,34 +9604,17 @@ export default function App() {
                                       <p className="text-sm font-normal text-slate-300 dark:text-[#9C98C8]">Nenhuma compra encontrada.</p>
                                     </div>
                                   ) : (
-                                    <div className="space-y-2">
-                                      {visibleItems.map((t, idx) => {
-                                        // Pequena divisão onde um dia termina e outro começa (só na ordem por data).
-                                        const day = purchaseDateOf(t);
-                                        const showDay = cardSortBy === 'date' && (idx === 0 || purchaseDateOf(visibleItems[idx - 1]) !== day);
-                                        return (
-                                          <React.Fragment key={t.id}>
-                                            {showDay && (
-                                              <div className={cn("flex items-center gap-3 px-2", idx > 0 && "pt-3")}>
-                                                <span className="text-[11px] font-medium text-slate-400 dark:text-[#B4B0D8] inline-block first-letter:uppercase whitespace-nowrap">
-                                                  {format(parseISO(day), "EEE, dd 'de' MMM", { locale: ptBR })}
-                                                </span>
-                                                <span className="h-px flex-1 bg-slate-200/70 dark:bg-white/10" />
-                                              </div>
-                                            )}
-                                            <TransactionItem
-                                              transaction={onlyMine ? { ...t, amount: shownAmount(t) } : t}
-                                              onClick={() => handleTransactionClick(t)}
-                                              hideStatus
-                                              sharedWith={sharedWithOf(t)}
-                                              categoryIcon={isCardRefund(t) ? '↩️' : (categories.find(c => c.name === t.category)?.icon || DEFAULT_CATEGORY_ICON)}
-                                              selection={selectMode ? { checked: selectedTxIds.includes(t.id), disabled: !isSelectable(t), onToggle: () => toggleSelected(t.id) } : undefined}
- onLongPress={() => startSelectWith(t)}
-                                            />
-                                          </React.Fragment>
-                                        );
-                                      })}
-                                    </div>
+                                    <>
+                                      {openItems.length > 0 && renderBillItems(openItems, false)}
+                                      {prepaidVisible.length > 0 && (
+                                        <div className="space-y-3 pt-2">
+                                          <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest ml-2">
+                                            Pagas antecipadamente · {prepaidVisible.length} {prepaidVisible.length === 1 ? 'item' : 'itens'} (fora do valor a pagar)
+                                          </p>
+                                          {renderBillItems(prepaidVisible, true)}
+                                        </div>
+                                      )}
+                                    </>
                                   )}
                                 </>
                               );
@@ -10000,6 +10073,10 @@ export default function App() {
                             const brl = formatBRL;
                             const hasAny = charges.items.length > 0 || charges.payableItems.length > 0;
                             const hasPending = charges.pending.length > 0 || charges.payablePending.length > 0;
+                            // Tudo o que está em aberto com a pessoa, em qualquer mês.
+                            const allCharges = getPersonMonthlyCharges(activePerson.id, null);
+                            const openMonths = new Set([...allCharges.pending, ...allCharges.payablePending].map(t => format(getTransactionEffectiveMonth(t), 'yyyy-MM'))).size;
+                            const hasAnyOpen = allCharges.pending.length > 0 || allCharges.payablePending.length > 0;
                             // Em cima só o que ainda está em aberto (é o que forma o saldo), das
                             // duas direções; tudo o que já foi recebido/pago vai junto no fim,
                             // marcado e esmaecido.
@@ -10104,6 +10181,33 @@ export default function App() {
                                     </div>
                                   )}
                                 </div>
+
+                                {hasAnyOpen && (
+                                  <div className="bg-card rounded-2xl shadow-soft px-5 py-4 space-y-2">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-medium text-slate-400 dark:text-[#B4B0D8] tracking-widest">Total em aberto · todos os meses</p>
+                                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8] mt-0.5">
+                                          {allCharges.pending.length + allCharges.payablePending.length} {allCharges.pending.length + allCharges.payablePending.length === 1 ? 'item' : 'itens'} em {openMonths} {openMonths === 1 ? 'mês' : 'meses'}
+                                        </p>
+                                      </div>
+                                      <div className="text-right shrink-0">
+                                        <p className={cn("text-xl font-heading font-medium tracking-tighter tabular-nums", allCharges.balance > 0 ? "text-emerald-500" : allCharges.balance < 0 ? "text-rose-400" : "text-slate-800 dark:text-[#EDE9E3]")}>
+                                          {brl(Math.abs(allCharges.balance))}
+                                        </p>
+                                        <p className="text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                                          {allCharges.balance > 0 ? `${firstName} te deve` : allCharges.balance < 0 ? `Você deve a ${firstName}` : 'Quites'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {allCharges.pendingTotal > 0 && allCharges.payablePendingTotal > 0 && (
+                                      <p className="flex flex-wrap items-center gap-x-3 text-[11px] font-normal text-slate-400 dark:text-[#B4B0D8]">
+                                        <span>{firstName} te deve <strong className="font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">{brl(allCharges.pendingTotal)}</strong></span>
+                                        <span>Você deve <strong className="font-medium text-rose-500 dark:text-rose-400 tabular-nums">{brl(allCharges.payablePendingTotal)}</strong></span>
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
 
                                 {hasAny && (
                                   <div className="flex flex-wrap items-center gap-2">
